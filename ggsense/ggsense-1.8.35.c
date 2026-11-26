@@ -5508,8 +5508,10 @@ static int wh_tick(void) {
 // pen: the pen is near the screen (PenClosenessMonitor.penWasClose).
 static const char *deferred_clean(int from_hb, int pen) {
     turn_full_age("the clock's tick");
-    if (wh_tick()) return "page"; // 1.8.29: the page behind the white went out at this tick
-    if (kbo_try(pen)) { // the keyboard band got its clean at this tick: one clean per tick
+    // one clean per tick: the page behind the white went out at this tick (1.8.29), or the keyboard band got its clean
+    // (fuzz seed 4242: the page's tick returned before the age check and left a request of 14 s behind)
+    const char *one = wh_tick() ? "page" : kbo_try(pen) ? "keyboard" : NULL;
+    if (one) {
         pthread_mutex_lock(&mu);
         hb_t = now_s();
         if (auto_req && hb_t - auto_t > AUTO_PEN_MAX_AGE) { // as below: a stale request never outlives a tick
@@ -5518,7 +5520,7 @@ static const char *deferred_clean(int from_hb, int pen) {
             glog("auto %s: the screen did not settle within %.0f s, no clean", auto_why, AUTO_PEN_MAX_AGE);
         }
         pthread_mutex_unlock(&mu);
-        return "keyboard";
+        return one;
     }
     pthread_mutex_lock(&mu);
     finalize_pending(); // may end the cycle: a stock in-place flash stood in for the clean (tr_on_complete)

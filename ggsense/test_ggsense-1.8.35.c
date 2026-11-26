@@ -2388,6 +2388,22 @@ static void test_white_turn(void) {
     CHECK(cleans() == c0 + 1 && !wh_owed && wh_shown() && rect_full(host_last), "3.1 s: sent over the busy panel (%lu)", cleans() - c0);
     host_sw = 1;
 
+    printf("     a request that grew stale while the page was owed is dropped at the tick that brings the page\n");
+    tf_settle();
+    c0 = cleans(); v0 = n_wh_reveal;
+    unsigned long ag0 = n_auto_aged;
+    wh_turn(&pg);
+    host_sw = 0;
+    flush();
+    elapse(3.5); // no tick, the page waits; then the clock's own guess, held back by the pen
+    ggq("qml", "GGQ 5 auto doc pen");
+    CHECK(auto_req && wh_owed && cleans() == c0, "the request waits, the page is owed");
+    elapse(AUTO_PEN_MAX_AGE + 1.0); // no tick for 9 s: the next one is the heartbeat's
+    host_sw = 1;
+    ggq("qml", "GGQ 0 hb");
+    CHECK(cleans() == c0 + 1 && n_wh_reveal == v0 + 1 && !auto_req && n_auto_aged == ag0 + 1,
+          "the page goes out, the stale request does not outlive that tick (%s)", auto_req ? auto_why : "dropped");
+
     printf("     the panel is not white after the turn: the page follows all the same, then no white intermediate any more\n");
     tf_settle();
     c0 = cleans();
