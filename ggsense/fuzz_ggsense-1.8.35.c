@@ -3,7 +3,7 @@
 // Invariants: no crash; a non-empty tr_box stays on screen; counters only grow; tr_active implies defer on
 // or a cycle started before defer went off (set_defer ends cycles, so: tr_active implies cfg.defer).
 #define RUNDIR TESTRUN
-#include "ggsense-1.8.34.c"
+#include "ggsense-1.8.35.c"
 
 static uint8_t *frame;
 static unsigned long long rng = 88172645463325252ULL;
@@ -168,15 +168,21 @@ int main(int argc, char **argv) {
             // Sometimes the library comes up first; the view being left holds colour or not (host_colour, host_chroma,
             // host_px above); sometimes the folder's one ui frame follows.
             if (!rnd(3)) ggq("xofm.modules.devicesceneview.screendriver", "visibleChanged: false");
-            if (!rnd(4)) ggq("qml", rnd(3) ? "GGQ 66 set nav_clean 1" : "GGQ 66 set nav_clean 0");
-            int was_active = tr_active, was_nav = tr_active && tr_nav, nav_on = cfg.nav_clean;
-            unsigned long tr_b = n_tr, arm_b = n_nav_arm;
+            if (!rnd(4)) { unsigned m = rnd(3); ggq("qml", m == 0 ? "GGQ 66 set nav_clean 0" : m == 1 ? "GGQ 66 set nav_clean 1" : "GGQ 66 set nav_clean 2"); }
+            int was_active = tr_active, was_nav = tr_active && tr_nav, nav_on = cfg.nav_clean == 1, full = cfg.nav_clean == 2;
+            int promote_was = promote_live; // 1.8.35
+            unsigned long tr_b = n_tr, arm_b = n_nav_arm, full_b = n_nav_full, force_b = n_force;
             int ok_state = !sleeping && !sd_visible && !kb_on && defer_base_live() && fb && n_updates > 0;
             long ch = host_colour < 0 ? -1 : (long)host_colour * host_chroma / 100;
             int colour = host_colour >= 0 && host_px > 0 &&
                          (cfg.nav_min == 0 || (ch > 0 && ch * 10000 >= (long)cfg.nav_min * host_px));
             ggq("qml", "GGQ 66 nav");
-            if (!nav_on && (n_tr != tr_b || n_nav_arm != arm_b || tr_active != was_active)) inv("nav_clean 0: a folder change touched the cycle");
+            if (!nav_on && (n_tr != tr_b || n_nav_arm != arm_b || tr_active != was_active)) inv("nav_clean 0 or 2: a folder change touched the cycle");
+            // 1.8.35 (nav_clean 2): the byte only by the rules, never a cycle, and always by them
+            if (!full && (n_nav_full != full_b || n_force != force_b)) inv("nav_clean 0 or 1: a folder change promoted");
+            if (full && n_nav_full != full_b && (!ok_state || promote_was || !colour)) inv("a folder change promoted against its rules");
+            if (full && ok_state && !promote_was && colour && (n_nav_full != full_b + 1 || n_force != force_b + 1 || !promote_live || turn_full_np != NAV_NP))
+                inv("a folder change by the rules was not promoted");
             if (nav_on && !was_active && tr_active && (!ok_state || !colour)) inv("a folder change started a cycle against its rules");
             if (nav_on && !was_active && !tr_active && ok_state && colour) inv("a folder change away from colour started no cycle");
             if (nav_on && !was_active && tr_active && !tr_nav) inv("a folder change's own cycle without tr_nav");
@@ -293,13 +299,14 @@ int main(int argc, char **argv) {
                                          // 1.8.34: library folder changes
                                          "GGQ 9 set nav_clean 1", "GGQ 9 set nav_clean 0", "GGQ 9 set nav_min 0",
                                          "GGQ 9 set nav_min 30", "GGQ 9 set nav_quiet 0.2", "GGQ 9 set nav_quiet 0.6",
+                                         "GGQ 9 set nav_clean 2", // 1.8.35
                                          // 1.8.29: the white intermediate
                                          "GGQ 9 set turn_full 3", "GGQ 9 set turn_full 3"};
             unsigned k = rnd(23);
             if (k < 7) ggq("xofm.modules.devicesceneview.screendriver", sdl[rnd(26)]);
             else if (k < 9) ggq("rm.batterymanager", pwl[rnd(7)]);
             else if (k < 11) {
-                const char *o = opts[rnd(sizeof opts / sizeof opts[0])]; // 1.8.26: 54 of them (1.8.33: 60, 1.8.34: 66)
+                const char *o = opts[rnd(sizeof opts / sizeof opts[0])]; // 1.8.26: 54 of them (1.8.33: 60, 1.8.34: 66, 1.8.35: 67)
                 ggq("qml", o);
                 // 1.8.3: the text option never turns the band clean on (an old clock sends "set kb_open_clean 1")
                 if (strstr(o, "kb_open_clean") && cfg.kb_open_clean) inv("kb_open_clean turned on from text");
@@ -565,7 +572,8 @@ int main(int argc, char **argv) {
            n_arm[AK_QML], n_auto_stock, n_auto_ink, n_auto_covered);
     printf("1.8.22: turnFull=%lu took=%lu (1.8.33: of them without colour %lu)\n", n_turn_full, n_turn_full_took, n_turn_mono);
     printf("1.8.26: secondPass=%lu\n", n_second_pass);
-    printf("1.8.34: nav=%lu plain=%lu armed=%lu cleaned=%lu ended=%lu\n", n_nav, n_nav_plain, n_nav_arm, n_nav_clean, n_nav_end);
+    printf("1.8.34: nav=%lu plain=%lu armed=%lu cleaned=%lu ended=%lu (1.8.35: promoted=%lu took=%lu)\n", n_nav, n_nav_plain,
+           n_nav_arm, n_nav_clean, n_nav_end, n_nav_full, n_nav_full_took);
     printf("1.8.29: hide=%lu absorb=%lu reveal=%lu stock=%lu early=%lu bad=%lu no=%lu off=%d\n", n_wh_hide, n_wh_absorb,
            n_wh_reveal, n_wh_stock, n_wh_early, n_wh_bad, n_wh_no, wh_off);
     bad += bad_inv;

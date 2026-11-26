@@ -1,24 +1,28 @@
 (function () {
-  // foldernav (2026-11-26, ggsense 1.8.34 and later): one whole-screen clean after a library folder change away from
-  // a view with colour. The owner: "when I go into a folder that holds many files with colourful previews and then
-  // into another folder, the screen ghosts". A folder change is ONE ui frame of the new folder over the old one, with
-  // no flash at all and nothing of the engine's; one whole-screen in-place clean (the refresh button's) erased the
-  // trace completely (26 Nov, 17:48).
-  // What this does: it sends "set nav_clean 1", and it hooks the library's own currentFolderIdChanged. The create
-  // menu at the bottom of the library (the item "library-action", found by its objectName under MainView) carries the
-  // current folder's id. At every change it logs "GGQ 66 nav" at once, before the new folder's frame: the engine
-  // reads the panel's state (the view being left), and only if that held colour (nav_min) it lets the folder be
-  // drawn by its own frame and gives the screen ONE in-place clean once nothing changed for nav_quiet (0.2 s), as
-  // it does for Settings. Never with a document or the keyboard up, never asleep; the pen and the quiet rules of a
-  // view change hold.
+  // foldernav (2026-11-26, ggsense 1.8.35 and later): a library folder change goes out as ONE full refresh, the way a
+  // page turn and the close of a document do. The owner: "when I go into a folder that holds many files with
+  // colourful previews and then into another folder, the screen ghosts". A folder change is ONE ui frame of the new
+  // folder over the old one, with no flash at all and nothing of the engine's; one whole-screen in-place clean (the
+  // refresh button's) erased the trace completely (26 Nov, 17:48). That clean after the change (nav_clean 1, ggsense
+  // 1.8.34) looked bad to the owner: the folder came up with its ghost, then a second flash 0.35 s later. The owner
+  // chose the lighter way: the change itself is the one refresh (nav_clean 2). Folders whose previews held no colour
+  // left a trace too (26 Nov 18:18), so it is every folder change (nav_min 0).
+  // What this does: it sends "set nav_clean 2" and "set nav_min 0", and it hooks the library's own
+  // currentFolderIdChanged. The create menu at the bottom of the library (the item "library-action", found by its
+  // objectName under MainView) carries the current folder's id. At every change it logs "GGQ 66 nav" at once, before
+  // the new folder's frame (42-333 ms before it, measured): the engine sets the BlinkLater byte, so the folder's own
+  // frame goes out as one full STD with the white tail. Nothing comes after it. Never with a document or the keyboard
+  // up, never asleep; a byte no frame took within 1 s is taken back.
   // Objects, pure QtQuick (Item, Connections, Timer; never one of xochitl's own types from an eval): the keeper
   // "foldernav" under MainView. It only reads the item's currentFolderId; nothing of xochitl's own is changed. It
   // looks for the item again when it went away (every 5 s, after a minute of misses every 60 s).
   //   python3 -I tools/ggq.py tools/foldernav.js --sub GGFNCMD=make|kill|state
   // Off again, now:   console.log("GGQ 9 set nav_clean 0")   (or "kill" above, which also sends it)
+  // The clean after the change instead (1.8.34):   console.log("GGQ 9 set nav_clean 1")
+  // Only after folders whose previews hold colour:   console.log("GGQ 9 set nav_min 30")
   // A xochitl restart removes the keeper. Installed as a boot extra (deploy/persist_install.sh --extra
   // tools/foldernav.js), ggapply.sh makes it again after every start of xochitl with ggsense. ggsense 1.8.33 and
-  // older do not know the key or the command: for them this changes nothing.
+  // older do not know the keys or the command: for them this changes nothing. 1.8.34 takes nav_clean 2 as 1.
   // Property names: never one of Item's own (top, left, right, bottom, baseline ... are FINAL there).
   var cmd = "GGFNCMD";
   var ksrc = [
@@ -125,7 +129,8 @@
   var was = kill();
   var o = Qt.createQmlObject(ksrc, root, "foldernav");
   var r = o.guarded();
-  console.log("GGQ 66 set nav_clean 1");
+  console.log("GGQ 66 set nav_clean 2");
+  console.log("GGQ 66 set nav_min 0");
   console.log("GGMARK foldernav make: " + r);
   return "foldernav on (removed first: " + was + "): " + r + " | " + state();
 })()

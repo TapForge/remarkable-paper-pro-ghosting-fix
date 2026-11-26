@@ -1,7 +1,7 @@
 // Host-side test harness for ggsense.c (macOS / Linux). Includes the sensor directly and drives it
 // with a synthetic RGB32 frame and log lines in the exact format xochitl 3.29.1 prints.
 #define RUNDIR TESTRUN
-#include "ggsense-1.8.34.c"
+#include "ggsense-1.8.35.c"
 
 static uint8_t *frame;
 static int fails;
@@ -3060,8 +3060,9 @@ static void test_v1834(void) {
     ggq("qml", "GGQ 9 set nav_clean 7");
     ggq("qml", "GGQ 9 set nav_min 99999");
     ggq("qml", "GGQ 9 set nav_quiet 9");
-    CHECK(cfg.nav_clean == 1 && cfg.nav_min == 10000 && cfg.nav_quiet == 1.0, "clamped above (%d %d %.2f)", cfg.nav_clean,
-          cfg.nav_min, cfg.nav_quiet);
+    CHECK(cfg.nav_clean == 2 && cfg.nav_min == 10000 && cfg.nav_quiet == 1.0, "clamped above (%d %d %.2f; 1.8.35: nav_clean 2)",
+          cfg.nav_clean, cfg.nav_min, cfg.nav_quiet);
+    ggq("qml", "GGQ 9 set nav_clean 1");
     ggq("qml", "GGQ 9 set nav_min -5");
     ggq("qml", "GGQ 9 set nav_quiet 0");
     CHECK(cfg.nav_min == 0 && cfg.nav_quiet == 0.1, "clamped below (%d %.2f)", cfg.nav_min, cfg.nav_quiet);
@@ -3073,12 +3074,131 @@ static void test_v1834(void) {
     write_status("v34", "");
     pthread_mutex_unlock(&mu);
     char *js = slurp(TESTRUN "/status.json");
-    char want[96];
-    snprintf(want, sizeof want, "\"nav\":[1,30,0.20,%lu,%lu,%lu,%lu,%lu]", n_nav, n_nav_plain, n_nav_arm, n_nav_clean, n_nav_end);
+    char want[128];
+    snprintf(want, sizeof want, "\"nav\":[1,30,0.20,%lu,%lu,%lu,%lu,%lu,%lu,%lu]", n_nav, n_nav_plain, n_nav_arm, n_nav_clean,
+             n_nav_end, n_nav_full, n_nav_full_took);
     CHECK(js && strstr(js, want) && strstr(js, "\"v\":\"" GG_VERSION "\""), "status: %.48s",
           js && strstr(js, "\"nav\"") ? strstr(js, "\"nav\"") : "(no nav)");
 
     tr_active = 0; tr_nav = 0; tr_vs = 0; kb_on = 0; sleeping = 0; auto_req = 0; promote_live = 0;
+    host_colour = sv_colour; host_chroma = sv_chroma; host_px = sv_px;
+    cfg = sv; xo_state = sv_xo; host_rc = rc0;
+}
+
+// 1.8.35 nav_clean 2: the folder change's own frame goes out as one full STD (the byte is set at the signal)
+static void folder_full_frame(int draw) { // the folder's frame as it went out after taking the byte (flags 0x1)
+    if (draw) text(18, 240, 1580, 500); // the new folder's previews (something the frame changes)
+    line("swapBuffers: QFlags(0x1) QRegion(0,0 1620x2160) EPFramebuffer::PresentationMode::Default");
+    line(" - full update, STD");
+}
+
+static void test_v1835(void) {
+    printf("V36 1.8.35 nav_clean 2: the folder change's own frame goes out as ONE full STD, nothing after it\n");
+    Config sv = cfg;
+    int sv_xo = xo_state, sv_colour = host_colour, sv_chroma = host_chroma;
+    long sv_px = host_px;
+    const char *rc0 = host_rc;
+    host_rc = "ok";
+    sd("visibleChanged: false");
+    if (kb_on) { partial("ui ........", 0, 0, SW, SH); flush(); }
+    fill(0, 0, SW, SH, 255);
+    full();
+    elapse(5.0);
+    xo_state = 0;
+    cfg.defer = 0; cfg.tr_quiet = 0.5; cfg.tr_full = 0.0; cfg.vs_open = 3; cfg.vs_quiet = 0.2;
+    ggq("qml", "GGQ 0 hb");
+    auto_req = 0;
+    CHECK(!tr_active && !promote_live && !sd_visible && !kb_on, "V36 nothing waits");
+    ggq("qml", "GGQ 66 set nav_clean 2");
+    ggq("qml", "GGQ 66 set nav_min 0");
+    CHECK(cfg.nav_clean == 2 && cfg.nav_min == 0, "set nav_clean 2, nav_min 0 (%d %d)", cfg.nav_clean, cfg.nav_min);
+    nav_colour(0, 100); // a folder of black-and-white previews: no colour sample at all
+
+    printf("     the byte is set at the signal, the folder's frame takes it: no cycle, no clean after it\n");
+    unsigned long f0 = n_force, k0 = n_tfa_kick, w0 = host_wts_kick, p0 = n_nav_full, t0 = n_nav_full_took, tr0 = n_tr;
+    unsigned long c0 = cleans(), pr0 = n_promote, tf0 = n_turn_full;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(promote_live && turn_full_np == NAV_NP && n_force == f0 + 1 && n_tfa_kick == k0 + 1 && n_nav_full == p0 + 1,
+          "promoted: the byte set, the take-back timer started");
+    CHECK(host_wts_kick == w0 + 1, "the white tail's table check asked");
+    CHECK(!tr_active && n_tr == tr0 && n_promote == pr0 && n_turn_full == tf0, "no cycle, not counted as a gesture's or a turn's");
+    folder_full_frame(1);
+    CHECK(!promote_live && turn_full_np == 0 && n_nav_full_took == t0 + 1, "the folder's frame took it (%lu)", n_nav_full_took - t0);
+    elapse(1.0);
+    ggq("qml", "GGQ 0 settle");
+    elapse(2.0);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(cleans() == c0 && !tr_active, "nothing after it");
+
+    printf("     a status mark that draws first takes the byte: logged, not counted as the folder's\n");
+    elapse(5.0);
+    t0 = n_nav_full_took;
+    ggq("qml", "GGQ 66 nav");
+    px_set(1530, 56, 0); // a battery mark
+    line("swapBuffers: QFlags(0x1) QRegion(0,0 1620x2160) EPFramebuffer::PresentationMode::Default");
+    line(" - full update, STD");
+    CHECK(!promote_live && n_nav_full_took == t0, "not the folder's frame (%lu)", n_nav_full_took - t0);
+    partial("ui ........", 18, 156, 1580, 309); // the folder's own frame, as usual
+    flush();
+
+    printf("     no frame within 1 s: the byte is taken back at the next tick\n");
+    elapse(5.0);
+    unsigned long u0 = n_unpromote, wd0 = n_withdraw_host;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(promote_live, "promoted");
+    turn_full_t -= 1.5; // the signal 1.5 s ago, no frame since
+    ggq("qml", "GGQ 0 settle");
+    CHECK(!promote_live && turn_full_np == 0 && n_unpromote == u0 + 1 && n_withdraw_host == wd0 + 1, "taken back");
+
+    printf("     never with a document up, the keyboard up, asleep, or while another byte is due; nav_min holds\n");
+    elapse(5.0);
+    p0 = n_nav_full; f0 = n_force;
+    sd("visibleChanged: true");
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!promote_live && n_nav_full == p0 && n_force == f0, "a document up: not promoted");
+    sd("visibleChanged: false");
+    kb_on = 1;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!promote_live && n_nav_full == p0, "the keyboard up: not promoted");
+    kb_on = 0;
+    sleeping = 1;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!promote_live && n_nav_full == p0, "asleep: not promoted");
+    sleeping = 0;
+    promote_live = 1; turn_full_np = 7; // a page turn's byte still due
+    ggq("qml", "GGQ 66 nav");
+    CHECK(promote_live && turn_full_np == 7 && n_nav_full == p0, "another byte due: left alone");
+    promote_live = 0; turn_full_np = 0;
+    ggq("qml", "GGQ 66 set nav_min 30");
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!promote_live && n_nav_full == p0, "nav_min 30 and a view without colour: not promoted");
+    nav_colour(20000, 80);
+    ggq("qml", "GGQ 66 nav");
+    CHECK(promote_live && n_nav_full == p0 + 1, "nav_min 30 and a view with colour: promoted");
+    folder_full_frame(0);
+    flush();
+
+    printf("     2 -> 1 -> 0: each mode as before; 0 ends a waiting clean-after cycle, 2 does too\n");
+    elapse(5.0);
+    ggq("qml", "GGQ 66 set nav_clean 1");
+    ggq("qml", "GGQ 66 nav");
+    CHECK(tr_active && tr_nav && !promote_live, "nav_clean 1: the clean-after cycle again");
+    ggq("qml", "GGQ 66 set nav_clean 2");
+    CHECK(!tr_active, "switching to 2 ends it");
+    ggq("qml", "GGQ 66 set nav_clean 0");
+    p0 = n_nav_full;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!promote_live && !tr_active && n_nav_full == p0, "nav_clean 0: nothing");
+    pthread_mutex_lock(&mu);
+    write_status("v35", "");
+    pthread_mutex_unlock(&mu);
+    char *js = slurp(TESTRUN "/status.json");
+    char want[128];
+    snprintf(want, sizeof want, "\"nav\":[0,30,0.20,%lu,%lu,%lu,%lu,%lu,%lu,%lu]", n_nav, n_nav_plain, n_nav_arm, n_nav_clean,
+             n_nav_end, n_nav_full, n_nav_full_took);
+    CHECK(js && strstr(js, want), "status: %.60s", js && strstr(js, "\"nav\"") ? strstr(js, "\"nav\"") : "(no nav)");
+
+    tr_active = 0; tr_nav = 0; tr_vs = 0; kb_on = 0; sleeping = 0; auto_req = 0; promote_live = 0; turn_full_np = 0;
     host_colour = sv_colour; host_chroma = sv_chroma; host_px = sv_px;
     cfg = sv; xo_state = sv_xo; host_rc = rc0;
 }
@@ -5854,6 +5974,7 @@ int main(void) {
     test_v1832();
     test_v1833();
     test_v1834();
+    test_v1835();
     cfg.debug = 0;
     cfg.tr_pad = 16;
     cfg.cell_min = 6;

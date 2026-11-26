@@ -121,8 +121,8 @@ skipped.
 
 **Optional: choosing the extras.** The installer also installs the six start-up extras (see the README,
 "Start-up extras"): a black-and-white page turn like the colour one (two extras: scanned or grey pages, and pages
-with no colour at all), a refresh button, cleaner view changes, and a clean screen after leaving a library folder
-with colourful previews.
+with no colour at all), a refresh button, cleaner view changes, and a library folder change as one full
+refresh.
 You do not have to do anything to get them. To install only some of them, or none, set `GG_EXTRAS` for the run:
 
 ```bash

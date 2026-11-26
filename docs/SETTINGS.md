@@ -10,7 +10,7 @@ bash settings.sh KEY VALUE
 
 A setting works at once and lasts **until the tablet or its interface restarts**; after that the built-in
 defaults are back. There is no settings file that survives a restart in this release. To make another behaviour
-permanent, change the default in `ggsense/ggsense-1.8.34.c` and rebuild ([BUILDING.md](BUILDING.md)).
+permanent, change the default in `ggsense/ggsense-1.8.35.c` and rebuild ([BUILDING.md](BUILDING.md)).
 
 Some settings are sent by the start-up extras (README, "Start-up extras") at every start of the interface. A key an
 extra sends therefore comes back at the next start. To change it for good, install again with another set, for
@@ -113,18 +113,25 @@ once, before the new folder is drawn.
 
 | Key | Values | Meaning |
 |---|---|---|
-| `nav_clean` | 0 or 1, default 0 (the `foldernav` extra sends 1) | 1: a folder change away from a view that holds colour gets one whole-screen in-place clean once the new folder is drawn and the screen is still. Never with a document or the keyboard up, never asleep. 0: the engine ignores folder changes, exactly as 1.8.33 |
-| `nav_min` | 0 to 10000, default 30 | How much real colour the view being left must hold, in 10000ths of the samples read (30 = 0.3 %, the measure of a page turn's colour test). 0: every folder change gets the clean |
-| `nav_quiet` | 0.1 to 1.0 s, default 0.2 | How long nothing must change before that clean runs |
+| `nav_clean` | 0 to 2, default 0 (the `foldernav` extra sends 2) | 2 (ggsense 1.8.35): the new folder's own frame goes out as one full refresh with the white tail, as a page turn does; nothing follows it. 1 (1.8.34): the folder is drawn as usual and one whole-screen in-place clean follows once the screen is still (about 0.35 s later: two steps on the screen). Never with a document or the keyboard up, never asleep. 0: the engine ignores folder changes, exactly as 1.8.33 |
+| `nav_min` | 0 to 10000, default 30 (the `foldernav` extra sends 0) | 0: every folder change. Above 0: only a change away from a view that holds real colour, at least this many 10000ths of the samples read (30 = 0.3 %, the measure of a page turn's colour test). Folders whose previews held no colour left a trace too, so the extra sends 0 |
+| `nav_quiet` | 0.1 to 1.0 s, default 0.2 | `nav_clean 1` only: how long nothing must change before its clean runs |
 
-These keys need ggsense 1.8.34 or later. With their defaults the engine behaves exactly like 1.8.33. The status JSON
-shows them as `"nav":[nav_clean, nav_min, nav_quiet, folder changes seen, of them without colour, cycles started or
-joined, cleans, cycles ended without a clean]`.
+`nav_clean 1` and the other keys need ggsense 1.8.34 or later, `nav_clean 2` needs 1.8.35. With their defaults the
+engine behaves exactly like 1.8.33. The status JSON shows them as `"nav":[nav_clean, nav_min, nav_quiet, folder
+changes seen, of them without colour, clean-after cycles started or joined, their cleans, cycles ended without a
+clean, refreshes asked at the change, of them taken by the folder's frame]`.
 
 Undo until the next restart:
 
 ```bash
 bash settings.sh nav_clean 0
+```
+
+The clean after the change instead (two steps), until the next restart:
+
+```bash
+bash settings.sh nav_clean 1
 ```
 
 For good: install again without the extra, then restart the tablet:
@@ -136,7 +143,7 @@ GG_EXTRAS="bwturn ggrefresh viewchange settingskb bwtext" bash install.sh
 ## Other keys
 
 The engine has many more keys (thresholds, timings, the shape of the compensating drive). They are documented in
-the long comment at the top of `ggsense/ggsense-1.8.34.c`. We swept 48 combinations of the shape keys and none
+the long comment at the top of `ggsense/ggsense-1.8.35.c`. We swept 48 combinations of the shape keys and none
 beat the defaults ([WHAT-WE-TRIED.md](WHAT-WE-TRIED.md), section 2.5), so they are best left alone.
 
 ## Switching GhostGuard off for a while

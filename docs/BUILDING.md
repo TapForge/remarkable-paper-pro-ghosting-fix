@@ -51,7 +51,7 @@ refused at the next boot. Always go through the installer.
 
 | Piece | Role |
 |---|---|
-| `ggsense/ggsense-1.8.34.c` | The engine: one C file, loaded into `xochitl` with `LD_PRELOAD` through XOVI's service drop-in. Its header comment (about 400 lines) is the design history and the list of runtime keys. |
+| `ggsense/ggsense-1.8.35.c` | The engine: one C file, loaded into `xochitl` with `LD_PRELOAD` through XOVI's service drop-in. Its header comment (about 400 lines) is the design history and the list of runtime keys. |
 | `ghostguard/ghostguard.qmd` | A qt-resource-rebuilder patch: adds a small QML object to the interface that reads `/home/root/ghostguard/control.json` every 3 s and evaluates the command in it. This is the command channel (`tools/ggq.py`). |
 | `tools/clock14f.js`, `tools/kbd_overlay.js` | QML snippets sent at start: a clock that tells the engine when the screen has settled, and a watcher for the on-screen keyboard. |
 | `tools/bwturn.js`, `tools/ggrefresh.js`, `tools/viewchange.js`, `tools/settingskb.js`, `tools/bwtext.js`, `tools/foldernav.js` | The start-up extras: small JavaScript files sent after every start of `xochitl`, as the last step of `deploy/boot/ggapply.sh`. `deploy/boot/mkpayload.py` turns each into `payload/xNN-<name>.cmd` and `.ok`. `bwturn`, `viewchange`, `settingskb` and `bwtext` send engine settings; `ggrefresh` adds the refresh button; `foldernav` sends `nav_clean 1` and tells the engine about every library folder change. |

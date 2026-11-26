@@ -55,11 +55,10 @@ Running `bash install.sh` again is always safe: it skips what is already done.
   the change. What differs is how the document's pages were turned before it; with the default extras every page
   with content is turned with one full refresh. Above 28 °C (next point) a faint trace can stay all the same.
 - **After changing folders in the library.** A folder change is one quick update with no flash. With the
-  `foldernav` extra (ggsense 1.8.34, installed by default) a change away from a folder with colourful previews gets
-  one clean refresh about half a second after the new folder appears; between folders without colour nothing
-  changes. If a folder with only a little colour still leaves a trace, `bash settings.sh nav_min 0` cleans after
-  every folder change (until the next restart); the journal line `folder change: the view being left holds ...`
-  (`bash status.sh log`) shows how much colour the engine saw.
+  `foldernav` extra (ggsense 1.8.35, installed by default) the new folder comes up with one full refresh, as a page
+  turn does. `bash status.sh log` should show a line `folder change: its frame went out as one full STD` for each
+  change. If a faint trace stays all the same, `bash settings.sh nav_clean 1` gives the clean after the change
+  instead (it erases the trace, but it is a second flash about 0.35 s later).
 - **The first turn after opening a document** and a turn from a black-and-white page onto a colour page are not
   treated specially in this release.
 - **Warm tablet.** Above 28 °C panel temperature (long use while charging, sunlight) the correction for colour
