@@ -1,7 +1,7 @@
 // Host-side test harness for ggsense.c (macOS / Linux). Includes the sensor directly and drives it
 // with a synthetic RGB32 frame and log lines in the exact format xochitl 3.29.1 prints.
 #define RUNDIR TESTRUN
-#include "ggsense-1.8.33.c"
+#include "ggsense-1.8.34.c"
 
 static uint8_t *frame;
 static int fails;
@@ -2848,6 +2848,241 @@ static void test_v1833(void) {
     cfg = sv; xo_state = sv_xo; host_rc = sv_rc; host_sw = sv_sw;
 }
 
+// 1.8.34 nav_clean: a library folder change is ONE ui frame; this is the one of 26 Nov 17:47:23.168 (11 rectangles:
+// the path strip and the cells of the new folder's grid)
+static void folder_frame(void) {
+    const char *r = "QRegion(size=11, bounds=(18,156 1580x309) - [(191,156 49x1), (367,156 49x1), (29,157 211x9), "
+                    "(367,157 49x9), (29,166 387x1), (29,167 498x30), (29,197 211x7), (367,197 49x7), (29,204 164x3), "
+                    "(18,240 1580x150), (18,390 632x75)])";
+    char b[640];
+    snprintf(b, sizeof b, "swapBuffers: QFlags() %s EPFramebuffer::PresentationMode::Default", r);
+    line(b);
+    snprintf(b, sizeof b, " - ui ........: %s", r);
+    line(b);
+}
+static void nav_colour(long colour, int chroma) { host_colour = (int)colour; host_chroma = chroma; host_px = 218700; }
+
+static void test_v1834(void) {
+    printf("V35 1.8.34 nav_clean: a folder change away from a view with colour gets ONE whole-screen clean in place\n");
+    Config sv = cfg;
+    int sv_xo = xo_state, sv_colour = host_colour, sv_chroma = host_chroma;
+    long sv_px = host_px;
+    const char *rc0 = host_rc;
+    host_rc = "ok";
+    sd("visibleChanged: false");
+    if (kb_on) { partial("ui ........", 0, 0, SW, SH); flush(); }
+    full();
+    elapse(5.0);
+    xo_state = 0;
+    cfg.defer = 0; cfg.tr_quiet = 0.5; cfg.tr_full = 0.0; // the boot extras: x03 viewchange (defer 0)
+    cfg.vs_open = 3; cfg.vs_quiet = 0.2;                   // x04 settingskb
+    ggq("qml", "GGQ 0 hb");
+    auto_req = 0;
+    CHECK(!tr_active && !kb_on && !sd_visible && !promote_live && !sleeping, "V35 nothing waits");
+    CHECK(sv.nav_clean == 0 && sv.nav_min == 30 && sv.nav_quiet > 0.19 && sv.nav_quiet < 0.21,
+          "defaults: nav_clean 0, nav_min 30, nav_quiet 0.2 (%d %d %.2f)", sv.nav_clean, sv.nav_min, sv.nav_quiet);
+    nav_colour(20000, 80); // the colourful folder: 16,000 unbalanced samples of 218,700 (7.3 %)
+
+    printf("     nav_clean 0 (the default): the command is not even counted, nothing starts, nothing cleans\n");
+    unsigned long tr0 = n_tr, c0 = cleans(), nv0 = n_nav, k0 = n_kick;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!tr_active && n_tr == tr0 && n_nav == nv0 && n_kick == k0, "no cycle, not counted, no helper");
+    folder_frame();
+    elapse(1.0);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(cleans() == c0 && !tr_active, "no clean after the folder's frame");
+
+    printf("     nav_clean 1: the folder is drawn by its own frame, then one whole-screen clean after nav_quiet\n");
+    ggq("qml", "GGQ 66 set nav_clean 1");
+    CHECK(cfg.nav_clean == 1, "set nav_clean 1 (%d)", cfg.nav_clean);
+    elapse(5.0);
+    unsigned long a0 = n_nav_arm, nc0 = n_nav_clean;
+    c0 = cleans(); k0 = n_kick; tr0 = n_tr;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(tr_active && tr_nav && !tr_vs && n_nav_arm == a0 + 1 && n_tr == tr0 + 1 && !strcmp(tr_what, "FolderChange"),
+          "a FolderChange cycle of nav_clean");
+    CHECK(n_kick == k0 && !tr_withdrawn, "nothing to withdraw: the helper is not asked");
+    ggq("qml", "GGQ 0 settle");
+    CHECK(tr_active && cleans() == c0, "the folder not drawn yet: waits");
+    folder_frame();
+    elapse(0.15);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(tr_active && cleans() == c0, "0.15 s: not quiet yet");
+    elapse(0.1);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(!tr_active && cleans() == c0 + 1 && rect_full(host_last) && n_nav_clean == nc0 + 1,
+          "0.25 s: one whole-screen clean in place (nav_quiet 0.2, not tr_quiet 0.5)");
+
+    printf("     a view without real colour: today's frame and nothing else (the edge of nav_min 30 of 218,700)\n");
+    struct { long col; int chroma; int arms; const char *what; } pl[] = {
+        {0, 100, 0, "no colour sample"},
+        {12000, 0, 0, "balanced greys only"},
+        {656, 100, 0, "656 unbalanced: 29.99 / 10000"},
+        {657, 100, 1, "657 unbalanced: 30.04 / 10000"},
+    };
+    for (unsigned i = 0; i < sizeof pl / sizeof pl[0]; i++) {
+        elapse(5.0);
+        nav_colour(pl[i].col, pl[i].chroma);
+        unsigned long p0 = n_nav_plain;
+        a0 = n_nav_arm; c0 = cleans();
+        ggq("qml", "GGQ 66 nav");
+        CHECK(tr_active == pl[i].arms && n_nav_arm == a0 + (unsigned long)pl[i].arms && n_nav_plain == p0 + (unsigned long)!pl[i].arms,
+              "%s: %s", pl[i].what, pl[i].arms ? "a cycle" : "plain, no cycle");
+        folder_frame();
+        elapse(0.3);
+        ggq("qml", "GGQ 0 settle");
+        CHECK(cleans() == c0 + (unsigned long)pl[i].arms && !tr_active, "%s: %s", pl[i].what, pl[i].arms ? "one clean" : "no clean");
+    }
+    printf("     nav_min 0: every folder change; an unreadable state buffer: none\n");
+    ggq("qml", "GGQ 66 set nav_min 0");
+    elapse(5.0);
+    nav_colour(0, 100);
+    c0 = cleans();
+    ggq("qml", "GGQ 66 nav");
+    CHECK(tr_active && tr_nav, "nav_min 0: a plain view gets the cycle too");
+    folder_frame();
+    elapse(0.3);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(!tr_active && cleans() == c0 + 1, "and its clean");
+    elapse(5.0);
+    nav_colour(-1, 100);
+    nv0 = n_nav; a0 = n_nav_arm;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!tr_active && n_nav == nv0 + 1 && n_nav_arm == a0, "unreadable: counted, no cycle (even with nav_min 0)");
+    ggq("qml", "GGQ 66 set nav_min 30");
+    nav_colour(20000, 80);
+
+    printf("     never with a document up, the keyboard up, asleep, or without the clock\n");
+    elapse(5.0);
+    a0 = n_nav_arm;
+    sd("visibleChanged: true");
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!tr_active && n_nav_arm == a0, "a document up: no cycle");
+    sd("visibleChanged: false");
+    kb_on = 1;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!tr_active && n_nav_arm == a0, "the keyboard up: no cycle");
+    kb_on = 0;
+    sleeping = 1;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!tr_active && n_nav_arm == a0, "asleep: no cycle");
+    sleeping = 0;
+    double hb0 = hb_t;
+    hb_t = now_s() - 100.0;
+    ggq("qml", "GGQ 66 nav");
+    CHECK(!tr_active && n_nav_arm == a0, "the clock silent for 100 s: no cycle");
+    hb_t = hb0;
+    ggq("qml", "GGQ 0 hb");
+
+    printf("     two changes before the clean: one clean, after the newest folder's frame (whatever it held)\n");
+    elapse(5.0);
+    c0 = cleans(); a0 = n_nav_arm;
+    ggq("qml", "GGQ 66 nav");
+    folder_frame();
+    elapse(0.1);
+    nav_colour(0, 100); // the folder in between holds no colour: the old trace is still there, so it joins
+    ggq("qml", "GGQ 66 nav");
+    CHECK(tr_active && tr_nav && n_nav_arm == a0 + 2, "the second change joins the waiting cycle");
+    elapse(0.3);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(tr_active && cleans() == c0, "waits for the newest folder's frame");
+    folder_frame();
+    elapse(0.25);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(!tr_active && cleans() == c0 + 1, "one clean for both");
+    nav_colour(20000, 80);
+
+    printf("     with the pen near the clean waits as a view change's does\n");
+    elapse(5.0);
+    c0 = cleans();
+    ggq("qml", "GGQ 66 nav");
+    folder_frame();
+    elapse(0.3);
+    ggq("qml", "GGQ 0 settle pen");
+    CHECK(tr_active && cleans() == c0, "pen near 0.3 s after the frame: waits");
+    elapse(1.5);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(!tr_active && cleans() == c0 + 1, "the pen gone: the clean");
+
+    printf("     a document that opens, a stock view-change flash, nav_clean 0: the cycle ends with no clean\n");
+    elapse(5.0);
+    c0 = cleans();
+    unsigned long e0 = n_nav_end;
+    ggq("qml", "GGQ 66 nav");
+    folder_frame();
+    sd("visibleChanged: true");
+    elapse(0.3);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(!tr_active && cleans() == c0 && n_nav_end == e0 + 1, "a document came up: ended, no clean");
+    sd("visibleChanged: false");
+    full();
+    elapse(5.0);
+    ggq("qml", "GGQ 66 nav");
+    vc("DocumentViewDialogOpened");
+    CHECK(!tr_active && n_nav_end == e0 + 2, "another view change with defer 0: its stock flash goes out, ended");
+    full();
+    elapse(5.0);
+    ggq("qml", "GGQ 66 nav");
+    ggq("qml", "GGQ 66 set nav_clean 0");
+    CHECK(!tr_active && n_nav_end == e0 + 3 && cfg.nav_clean == 0, "nav_clean 0 while it waits: ended");
+    folder_frame();
+    elapse(0.3);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(cleans() == c0, "no clean in any of the three");
+    ggq("qml", "GGQ 66 set nav_clean 1");
+    elapse(5.0);
+    unsigned long r0 = n_restore, sb0 = n_sleep_back;
+    e0 = n_nav_end;
+    ggq("qml", "GGQ 66 nav");
+    folder_frame();
+    pw("Changing display state from Normal to DeepSleep (setDisplayState /x)");
+    CHECK(!tr_active && n_nav_end == e0 + 1 && n_restore == r0 && n_sleep_back == sb0,
+          "the display goes to sleep while it waits: ended, nothing given back (nothing was withdrawn)");
+    pw("Changing display state from DeepSleep to Normal (setDisplayState /x)");
+    full();
+    elapse(5.0);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(cleans() == c0, "and no clean after the wake");
+
+    printf("     Settings opened while it waits: the cycle becomes Settings' own (vs_open), one clean\n");
+    elapse(5.0);
+    c0 = cleans(); k0 = n_kick;
+    ggq("qml", "GGQ 66 nav");
+    folder_frame();
+    vc("SettingsOpened");
+    CHECK(tr_active && tr_vs && !tr_nav && n_kick == k0 + 1, "joined by SettingsOpened: its flash withdrawn, its rules");
+    partial("ui ........", 0, 0, 1620, 2160);
+    elapse(0.25);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(!tr_active && cleans() == c0 + 1, "one clean for both");
+
+    printf("     the keys are clamped, the status shows them\n");
+    ggq("qml", "GGQ 9 set nav_clean 7");
+    ggq("qml", "GGQ 9 set nav_min 99999");
+    ggq("qml", "GGQ 9 set nav_quiet 9");
+    CHECK(cfg.nav_clean == 1 && cfg.nav_min == 10000 && cfg.nav_quiet == 1.0, "clamped above (%d %d %.2f)", cfg.nav_clean,
+          cfg.nav_min, cfg.nav_quiet);
+    ggq("qml", "GGQ 9 set nav_min -5");
+    ggq("qml", "GGQ 9 set nav_quiet 0");
+    CHECK(cfg.nav_min == 0 && cfg.nav_quiet == 0.1, "clamped below (%d %.2f)", cfg.nav_min, cfg.nav_quiet);
+    ggq("qml", "GGQ 9 set nav_quiet nan");
+    CHECK(cfg.nav_quiet == 0.1, "nav_quiet nan: 0.1 (%.2f)", cfg.nav_quiet);
+    ggq("qml", "GGQ 9 set nav_min 30");
+    ggq("qml", "GGQ 9 set nav_quiet 0.2");
+    pthread_mutex_lock(&mu);
+    write_status("v34", "");
+    pthread_mutex_unlock(&mu);
+    char *js = slurp(TESTRUN "/status.json");
+    char want[96];
+    snprintf(want, sizeof want, "\"nav\":[1,30,0.20,%lu,%lu,%lu,%lu,%lu]", n_nav, n_nav_plain, n_nav_arm, n_nav_clean, n_nav_end);
+    CHECK(js && strstr(js, want) && strstr(js, "\"v\":\"" GG_VERSION "\""), "status: %.48s",
+          js && strstr(js, "\"nav\"") ? strstr(js, "\"nav\"") : "(no nav)");
+
+    tr_active = 0; tr_nav = 0; tr_vs = 0; kb_on = 0; sleeping = 0; auto_req = 0; promote_live = 0;
+    host_colour = sv_colour; host_chroma = sv_chroma; host_px = sv_px;
+    cfg = sv; xo_state = sv_xo; host_rc = rc0;
+}
+
 int main(void) {
     int dflt_cd_std = cfg.cd_std, dflt_turn_full = cfg.turn_full; // 1.8.22 / 1.8.23: the compiled defaults, checked below
     cfg.turn_full = 0; // 1.8.26: 2 by default; the tests before T48 are those of the flash-free turn, T48 / T49 set their own
@@ -2868,6 +3103,9 @@ int main(void) {
           "1.8.26 defaults: tf_chroma 25, tf_chroma_min 30, tf_idle 1 (%d %d %d)", cfg.tf_chroma, cfg.tf_chroma_min, cfg.tf_idle);
     CHECK(cfg.tf_mono == 0 && cfg.tf_mono_min == 30, "1.8.33 defaults: tf_mono 0 (as 1.8.32), tf_mono_min 30 (%d %d)", cfg.tf_mono,
           cfg.tf_mono_min);
+    CHECK(cfg.nav_clean == 0 && cfg.nav_min == 30 && cfg.nav_quiet > 0.19 && cfg.nav_quiet < 0.21,
+          "1.8.34 defaults: nav_clean 0 (as 1.8.33), nav_min 30, nav_quiet 0.2 (%d %d %.2f)", cfg.nav_clean, cfg.nav_min,
+          cfg.nav_quiet);
     cfg.tr_full = 0.35;
 
     printf("T1 first update primes the model\n");
@@ -5615,6 +5853,7 @@ int main(void) {
     test_v1831();
     test_v1832();
     test_v1833();
+    test_v1834();
     cfg.debug = 0;
     cfg.tr_pad = 16;
     cfg.cell_min = 6;

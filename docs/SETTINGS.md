@@ -10,7 +10,7 @@ bash settings.sh KEY VALUE
 
 A setting works at once and lasts **until the tablet or its interface restarts**; after that the built-in
 defaults are back. There is no settings file that survives a restart in this release. To make another behaviour
-permanent, change the default in `ggsense/ggsense-1.8.33.c` and rebuild ([BUILDING.md](BUILDING.md)).
+permanent, change the default in `ggsense/ggsense-1.8.34.c` and rebuild ([BUILDING.md](BUILDING.md)).
 
 Some settings are sent by the start-up extras (README, "Start-up extras") at every start of the interface. A key an
 extra sends therefore comes back at the next start. To change it for good, install again with another set, for
@@ -105,10 +105,38 @@ bash settings.sh vs_open 0
 bash settings.sh kb_open_full 0
 ```
 
+## Library folders
+
+Changing folders in the library is one quick update of the folder grid, with no flash. The `foldernav` start-up
+extra (installed by default) listens to the library's own "current folder changed" signal and tells the engine at
+once, before the new folder is drawn.
+
+| Key | Values | Meaning |
+|---|---|---|
+| `nav_clean` | 0 or 1, default 0 (the `foldernav` extra sends 1) | 1: a folder change away from a view that holds colour gets one whole-screen in-place clean once the new folder is drawn and the screen is still. Never with a document or the keyboard up, never asleep. 0: the engine ignores folder changes, exactly as 1.8.33 |
+| `nav_min` | 0 to 10000, default 30 | How much real colour the view being left must hold, in 10000ths of the samples read (30 = 0.3 %, the measure of a page turn's colour test). 0: every folder change gets the clean |
+| `nav_quiet` | 0.1 to 1.0 s, default 0.2 | How long nothing must change before that clean runs |
+
+These keys need ggsense 1.8.34 or later. With their defaults the engine behaves exactly like 1.8.33. The status JSON
+shows them as `"nav":[nav_clean, nav_min, nav_quiet, folder changes seen, of them without colour, cycles started or
+joined, cleans, cycles ended without a clean]`.
+
+Undo until the next restart:
+
+```bash
+bash settings.sh nav_clean 0
+```
+
+For good: install again without the extra, then restart the tablet:
+
+```bash
+GG_EXTRAS="bwturn ggrefresh viewchange settingskb bwtext" bash install.sh
+```
+
 ## Other keys
 
 The engine has many more keys (thresholds, timings, the shape of the compensating drive). They are documented in
-the long comment at the top of `ggsense/ggsense-1.8.33.c`. We swept 48 combinations of the shape keys and none
+the long comment at the top of `ggsense/ggsense-1.8.34.c`. We swept 48 combinations of the shape keys and none
 beat the defaults ([WHAT-WE-TRIED.md](WHAT-WE-TRIED.md), section 2.5), so they are best left alone.
 
 ## Switching GhostGuard off for a while

@@ -119,9 +119,10 @@ If any part stops with `STOPPED:`, nothing further is changed. Read the message,
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md), fix it and run `bash install.sh` again; parts that are already done are
 skipped.
 
-**Optional: choosing the extras.** The installer also installs the five start-up extras (see the README,
+**Optional: choosing the extras.** The installer also installs the six start-up extras (see the README,
 "Start-up extras"): a black-and-white page turn like the colour one (two extras: scanned or grey pages, and pages
-with no colour at all), a refresh button, and cleaner view changes.
+with no colour at all), a refresh button, cleaner view changes, and a clean screen after leaving a library folder
+with colourful previews.
 You do not have to do anything to get them. To install only some of them, or none, set `GG_EXTRAS` for the run:
 
 ```bash
@@ -129,7 +130,7 @@ GG_EXTRAS="bwturn ggrefresh" bash install.sh
 ```
 
 `GG_EXTRAS=none bash install.sh` installs none (then the behaviour is that of ggsense 1.8.30). The extras are
-`bwturn`, `ggrefresh`, `viewchange`, `settingskb` and `bwtext`, always installed in this order. To change the set later,
+`bwturn`, `ggrefresh`, `viewchange`, `settingskb`, `bwtext` and `foldernav`, always installed in this order. To change the set later,
 run `install.sh` again with another `GG_EXTRAS`, then restart the tablet.
 
 ## Step 6: Wait four minutes
@@ -148,7 +149,7 @@ After the restart:
 
    The last line should say `RESULT: GhostGuard is running.`
    `bash status.sh log` shows the start's result line, which names the extras, for example
-   `... extras: bwturn on, ggrefresh on, viewchange on, settingskb on, bwtext on`. An extra that was not confirmed shows as
+   `... extras: bwturn on, ggrefresh on, viewchange on, settingskb on, bwtext on, foldernav on`. An extra that was not confirmed shows as
    `<name> not confirmed`; GhostGuard still runs.
 
 From now on this happens by itself after every start of the tablet: about three minutes after you last touched it,
@@ -252,7 +253,7 @@ If you prefer not to run a script that configures things for you, these are the 
 4. The boot installer (without `--go` it only shows what it would do):
 
    ```bash
-   bash deploy/persist_install.sh --go --so prebuilt/ggsense.so --clock tools/clock14f.js --extra tools/bwturn.js --extra tools/ggrefresh.js --extra tools/viewchange.js --extra tools/settingskb.js --extra tools/bwtext.js
+   bash deploy/persist_install.sh --go --so prebuilt/ggsense.so --clock tools/clock14f.js --extra tools/bwturn.js --extra tools/ggrefresh.js --extra tools/viewchange.js --extra tools/settingskb.js --extra tools/bwtext.js --extra tools/foldernav.js
    ```
 
    Each `--extra FILE` installs one start-up extra; leave them out for none.

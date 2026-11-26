@@ -1,8 +1,9 @@
 // Random event sequences through the deferred view-change logic, under ASan/UBSan.
+// 1.8.34: a folder change's cycle (nav_clean) runs with defer 0 too: tr_active implies cfg.defer or tr_nav.
 // Invariants: no crash; a non-empty tr_box stays on screen; counters only grow; tr_active implies defer on
 // or a cycle started before defer went off (set_defer ends cycles, so: tr_active implies cfg.defer).
 #define RUNDIR TESTRUN
-#include "ggsense-1.8.33.c"
+#include "ggsense-1.8.34.c"
 
 static uint8_t *frame;
 static unsigned long long rng = 88172645463325252ULL;
@@ -141,12 +142,14 @@ int main(int argc, char **argv) {
     unsigned long bad = 0, prev_sum = 0;
     char b[300];
     for (long i = 0; i < steps; i++) {
-        unsigned op = rnd(119); // 1.8.26: 116..118 = a reader's page turns
+        unsigned op = rnd(122); // 1.8.26: 116..118 = a reader's page turns; 1.8.34: 119..121 a library folder change
         int ticked = 0;
         unsigned long ok_before = n_rclean_ok, promote_before = n_promote, auto_before = n_auto_clean, trc_before = n_tr_clean;
         unsigned long kbo_clean_before = n_kbo_clean, kbo_arm_before = n_kbo;
         unsigned long sp_before = n_second_pass, tf_before = n_turn_full; // 1.8.26
         unsigned long whr_before = n_wh_reveal; // 1.8.29
+        int nav_cyc_before = tr_active && tr_nav; // 1.8.34
+        unsigned long navc_before = n_nav_clean;
         int wh_was = wh_active;
         int slept_before = sleeping, tick_pen = 0, promote_before_live = promote_live;
         cur_step = i;
@@ -160,7 +163,30 @@ int main(int argc, char **argv) {
         if (!rnd(6)) host_colour = rnd(3) ? 300 * rnd(2) : -1; // 1.8.22: what the page on the screen "holds" (turn_full)
         if (!rnd(8)) { host_chroma = rnd(3) ? 100 : (int)rnd(101); host_px = rnd(2) ? 0 : 218700; } // 1.8.26: how much of it is real colour
         if (!rnd(6)) { unsigned r = rnd(5); host_ink = r == 0 ? -1 : r == 1 ? 0 : r == 2 ? 588 + (long)rnd(2) : 9000; } // 1.8.33
-        if (op >= 116) {
+        if (op >= 119) {
+            // 1.8.34: a library folder change (tools/foldernav.js logs "GGQ 66 nav" before the folder's frame).
+            // Sometimes the library comes up first; the view being left holds colour or not (host_colour, host_chroma,
+            // host_px above); sometimes the folder's one ui frame follows.
+            if (!rnd(3)) ggq("xofm.modules.devicesceneview.screendriver", "visibleChanged: false");
+            if (!rnd(4)) ggq("qml", rnd(3) ? "GGQ 66 set nav_clean 1" : "GGQ 66 set nav_clean 0");
+            int was_active = tr_active, was_nav = tr_active && tr_nav, nav_on = cfg.nav_clean;
+            unsigned long tr_b = n_tr, arm_b = n_nav_arm;
+            int ok_state = !sleeping && !sd_visible && !kb_on && defer_base_live() && fb && n_updates > 0;
+            long ch = host_colour < 0 ? -1 : (long)host_colour * host_chroma / 100;
+            int colour = host_colour >= 0 && host_px > 0 &&
+                         (cfg.nav_min == 0 || (ch > 0 && ch * 10000 >= (long)cfg.nav_min * host_px));
+            ggq("qml", "GGQ 66 nav");
+            if (!nav_on && (n_tr != tr_b || n_nav_arm != arm_b || tr_active != was_active)) inv("nav_clean 0: a folder change touched the cycle");
+            if (nav_on && !was_active && tr_active && (!ok_state || !colour)) inv("a folder change started a cycle against its rules");
+            if (nav_on && !was_active && !tr_active && ok_state && colour) inv("a folder change away from colour started no cycle");
+            if (nav_on && !was_active && tr_active && !tr_nav) inv("a folder change's own cycle without tr_nav");
+            if (nav_on && was_nav && ok_state && (n_nav_arm != arm_b + 1 || !tr_active || !tr_nav)) inv("a folder change did not join the waiting one");
+            if (rnd(3)) {
+                line("swapBuffers: QFlags() QRegion(size=3, bounds=(18,156 1580x309) - [(29,157 211x9), (18,240 1580x150), "
+                     "(18,390 632x75)]) EPFramebuffer::PresentationMode::Default");
+                line(" - ui ........: QRegion(size=3, bounds=(18,156 1580x309) - [(29,157 211x9), (18,240 1580x150), (18,390 632x75)])");
+            }
+        } else if (op >= 116) {
             // 1.8.26: a reader turns the pages of an open document (what turn_full 2 is for). Sometimes the scene is
             // set first (the view up, the pen away, more than 10 s after the open, a colour page or a scanned one);
             // then one to three turns, each frame as its byte says; then the reader waits (the clock's ticks every
@@ -264,13 +290,16 @@ int main(int argc, char **argv) {
                                          // 1.8.33: plain black-and-white pages
                                          "GGQ 9 set tf_mono 1", "GGQ 9 set tf_mono 0", "GGQ 9 set tf_mono_min 0",
                                          "GGQ 9 set tf_mono_min 30",
+                                         // 1.8.34: library folder changes
+                                         "GGQ 9 set nav_clean 1", "GGQ 9 set nav_clean 0", "GGQ 9 set nav_min 0",
+                                         "GGQ 9 set nav_min 30", "GGQ 9 set nav_quiet 0.2", "GGQ 9 set nav_quiet 0.6",
                                          // 1.8.29: the white intermediate
                                          "GGQ 9 set turn_full 3", "GGQ 9 set turn_full 3"};
             unsigned k = rnd(23);
             if (k < 7) ggq("xofm.modules.devicesceneview.screendriver", sdl[rnd(26)]);
             else if (k < 9) ggq("rm.batterymanager", pwl[rnd(7)]);
             else if (k < 11) {
-                const char *o = opts[rnd(sizeof opts / sizeof opts[0])]; // 1.8.26: 54 of them (1.8.33: 60)
+                const char *o = opts[rnd(sizeof opts / sizeof opts[0])]; // 1.8.26: 54 of them (1.8.33: 60, 1.8.34: 66)
                 ggq("qml", o);
                 // 1.8.3: the text option never turns the band clean on (an old clock sends "set kb_open_clean 1")
                 if (strstr(o, "kb_open_clean") && cfg.kb_open_clean) inv("kb_open_clean turned on from text");
@@ -426,8 +455,12 @@ int main(int argc, char **argv) {
         if (tr_active && tr_box.w > 0 && (tr_box.x < 0 || tr_box.y < 0 || tr_box.x + tr_box.w > SW || tr_box.y + tr_box.h > SH)) {
             if (bad++ < 5) printf("box off screen at step %ld: %d,%d %dx%d\n", i, tr_box.x, tr_box.y, tr_box.w, tr_box.h);
         }
-        if (tr_active && !cfg.defer) {
+        if (tr_active && !cfg.defer && !tr_nav) { // 1.8.34: a folder change's cycle runs with defer 0
             if (bad++ < 5) printf("cycle active with defer off at step %ld\n", i);
+        }
+        // 1.8.34: a folder change's clean only from its own cycle, never with a document or the keyboard up
+        if (n_nav_clean != navc_before && (!nav_cyc_before || sd_visible || kb_on)) {
+            if (bad++ < 5) printf("folder-change clean outside its cycle or with a document or the keyboard up at step %ld\n", i);
         }
         unsigned long sum = n_tr + n_wd_late + n_tr_clean + n_tr_fail + n_tr_absorbed + n_tr_aged + n_auto + n_auto_clean +
                             n_auto_none + n_auto_aged + n_auto_fail;
@@ -467,7 +500,7 @@ int main(int argc, char **argv) {
         // review round 2 (liveness-3): a view change's clean never with the keyboard up, never before the screen
         // (status-bar updates aside) was quiet for tr_quiet
         if (n_tr_clean != trc_before && kb_on) { if (bad++ < 5) printf("view-change clean with the keyboard up at step %ld\n", i); }
-        if (n_tr_clean != trc_before && now_s() - t_last_major < cfg.tr_quiet - 1e-6) {
+        if (n_tr_clean != trc_before && now_s() - t_last_major < (nav_cyc_before ? cfg.nav_quiet : cfg.tr_quiet) - 1e-6) {
             if (bad++ < 5) printf("view-change clean %.3f s after an update at step %ld\n", now_s() - t_last_major, i);
         }
         if (kb_on && (kb_box.x < 0 || kb_box.y < 0 || kb_box.x + kb_box.w > SW || kb_box.y + kb_box.h > SH)) {
@@ -532,6 +565,7 @@ int main(int argc, char **argv) {
            n_arm[AK_QML], n_auto_stock, n_auto_ink, n_auto_covered);
     printf("1.8.22: turnFull=%lu took=%lu (1.8.33: of them without colour %lu)\n", n_turn_full, n_turn_full_took, n_turn_mono);
     printf("1.8.26: secondPass=%lu\n", n_second_pass);
+    printf("1.8.34: nav=%lu plain=%lu armed=%lu cleaned=%lu ended=%lu\n", n_nav, n_nav_plain, n_nav_arm, n_nav_clean, n_nav_end);
     printf("1.8.29: hide=%lu absorb=%lu reveal=%lu stock=%lu early=%lu bad=%lu no=%lu off=%d\n", n_wh_hide, n_wh_absorb,
            n_wh_reveal, n_wh_stock, n_wh_early, n_wh_bad, n_wh_no, wh_off);
     bad += bad_inv;

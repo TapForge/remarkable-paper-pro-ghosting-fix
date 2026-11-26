@@ -54,6 +54,12 @@ Running `bash install.sh` again is always safe: it skips what is already done.
 - **After closing a document.** The close itself is the same for every kind of document: one full refresh at
   the change. What differs is how the document's pages were turned before it; with the default extras every page
   with content is turned with one full refresh. Above 28 °C (next point) a faint trace can stay all the same.
+- **After changing folders in the library.** A folder change is one quick update with no flash. With the
+  `foldernav` extra (ggsense 1.8.34, installed by default) a change away from a folder with colourful previews gets
+  one clean refresh about half a second after the new folder appears; between folders without colour nothing
+  changes. If a folder with only a little colour still leaves a trace, `bash settings.sh nav_min 0` cleans after
+  every folder change (until the next restart); the journal line `folder change: the view being left holds ...`
+  (`bash status.sh log`) shows how much colour the engine saw.
 - **The first turn after opening a document** and a turn from a black-and-white page onto a colour page are not
   treated specially in this release.
 - **Warm tablet.** Above 28 °C panel temperature (long use while charging, sunlight) the correction for colour
@@ -66,10 +72,10 @@ cleanest variant in our tests.
 
 ## An extra does something I do not like
 
-The five start-up extras (README, "Start-up extras") are each easy to undo.
+The six start-up extras (README, "Start-up extras") are each easy to undo.
 
-- **Now, until the next restart:** `bash settings.sh tf_chroma 25` (`bwturn`: colour pages only), `bash settings.sh defer 1` (`viewchange`), `bash settings.sh vs_open 0` and `bash settings.sh kb_open_full 0` (`settingskb`), `bash settings.sh tf_mono 0` (`bwtext`: pages without colour turn without a flash again).
-- **For good:** the extras send their settings again at every start, so run the installer again with another set and restart the tablet: `GG_EXTRAS="bwturn ggrefresh" bash install.sh` keeps only the named ones, `GG_EXTRAS=none bash install.sh` installs none. Without `bwtext` only: `GG_EXTRAS="bwturn ggrefresh viewchange settingskb" bash install.sh`.
+- **Now, until the next restart:** `bash settings.sh tf_chroma 25` (`bwturn`: colour pages only), `bash settings.sh defer 1` (`viewchange`), `bash settings.sh vs_open 0` and `bash settings.sh kb_open_full 0` (`settingskb`), `bash settings.sh tf_mono 0` (`bwtext`: pages without colour turn without a flash again), `bash settings.sh nav_clean 0` (`foldernav`: no clean after folder changes).
+- **For good:** the extras send their settings again at every start, so run the installer again with another set and restart the tablet: `GG_EXTRAS="bwturn ggrefresh" bash install.sh` keeps only the named ones, `GG_EXTRAS=none bash install.sh` installs none. Without `foldernav` only: `GG_EXTRAS="bwturn ggrefresh viewchange settingskb bwtext" bash install.sh`.
 - **An extra shows `<name> not confirmed`** in the start's result line (`bash status.sh log`). GhostGuard still runs; the extra did not take. Restart the tablet; if it stays, open an issue with the log.
 
 ## The refresh button is not there

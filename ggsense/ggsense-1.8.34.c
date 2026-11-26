@@ -366,6 +366,28 @@
 // page with enough coloured ink is a colour page, and a colour scan of yellowed paper may be one. Measured at 26 C
 // only: nothing here was tried at 28 C or more.
 //
+// 1.8.34, folder changes in the library (2026-11-26). The user: "when I go into a folder that holds many files with
+// colourful previews and then into another folder, the screen ghosts" (photo: the old folder's tiles and date lines
+// as light shapes on a lilac ground, lilac bands under the old columns). A folder change is ONE ui frame (QFlags(),
+// a region from (18,156): the path strip and the grid's cells; journals of 26 Nov, 25 of them) with no viewChange
+// line, no ScreenDriver line and nothing of ours. When the new folder has fewer rows than the old one, the region can
+// leave the old rows out altogether (17:47:21.852 -> 17:47:23.168: bounds 1580x1088, then 1580x309). One whole-screen
+// clean in place (GGQ rclean, the refresh button's) erased all of it (the user: "the trace is completely gone",
+// 17:48:06, 27.6 C).
+//  - nav_clean (0; the boot extra x06 foldernav sends 1). foldernav hooks the library's own currentFolderIdChanged
+//    (the create menu's "library-action" carries the current folder; a pure QtQuick Connections) and logs
+//    "GGQ 66 nav" at once, before the new folder's frame. With nav_clean 1 a change away from a view that holds real
+//    colour (cd_state_chroma: the unbalanced part at least nav_min (30) / 10000 of the samples read, the measure of
+//    tf_chroma_min) starts the cycle of a view change, of its own kind "FolderChange": nothing to withdraw, the
+//    folder is drawn by its own frame, then ONE whole-screen in-place clean once nothing changed for nav_quiet (0.2)
+//    s, as SettingsOpened's with vs_open. A change while such a cycle waits joins it (one clean for both, whatever
+//    the folder in between held). Never asleep, without the clock, with a document or the keyboard up, or with an
+//    unreadable state buffer; a document that opens meanwhile, or a stock view-change flash, ends the cycle with no
+//    clean; the cycle's other rules (pen, gesture, quiet, age) are the view change's. nav_min 0: every folder change.
+//    A change away from a plain view keeps today's frame and nothing else. nav_clean 0: the command returns before
+//    anything is read, and the engine is 1.8.33. Status "nav": [nav_clean, nav_min, nav_quiet, changes seen, of them
+//    plain, cycles started or joined, their cleans, cycles ended without one].
+//
 // 1.8.33, plain black-and-white pages (2026-11-26). The user, about the text PDFs a home server puts on the tablet
 // (summaries, articles: black text on white, no colour at all): "when I close the content, traces stay behind; on
 // colour pages they do not. Do for black-and-white pages what we do for colour pages." At the close itself nothing
@@ -468,7 +490,7 @@
 #include <sys/uio.h>
 #endif
 
-#define GG_VERSION "ggsense 1.8.33"
+#define GG_VERSION "ggsense 1.8.34"
 #ifndef RUNDIR
 #define RUNDIR "/run/ghostguard"
 #endif
@@ -594,6 +616,10 @@ typedef struct {
     // 1.8.33 (see the header): a page without a colour sample but with black-and-white content turns like one with colour
     int tf_mono;             // 1 = such a page gets the full STD turn (0: never, as 1.8.32)
     int tf_mono_min;         // its content: at least this many 1/10000 of the pixels read are not white
+    // 1.8.34 (see the header): a library folder change away from a view with colour gets one whole-screen clean
+    int nav_clean;           // 1 = "GGQ <id> nav" (tools/foldernav.js) may start a FolderChange cycle (0: ignored)
+    int nav_min;             // the view being left: its unbalanced colour at least this many 1/10000 of the samples (0: any view)
+    double nav_quiet;        // s without other updates before that cycle's clean
 } Config;
 
 static Config cfg = {
@@ -641,6 +667,7 @@ static Config cfg = {
     .cds_flip = 1, // 1.8.25
     .tf_chroma = 25, .tf_chroma_min = 30, .tf_idle = 1, // 1.8.26
     .tf_mono = 0, .tf_mono_min = 30, // 1.8.33
+    .nav_clean = 0, .nav_min = 30, .nav_quiet = 0.2, // 1.8.34
     .defer = 0,
     .tr_quiet = 0.2,
     .tr_full = 0.0, // 1.8.4 (see the header): a regional STD stretches the updates that run outside it
@@ -711,6 +738,8 @@ static int tr_active;      // a view change waits for its in-place clean
 static int tr_vs;          // 1.8.31: the waiting cycle is a SettingsOpened one of vs_open (defer 0)
 static int wd_vs;          // 1.8.31: the helper's request is for such a cycle (read by the helper thread)
 static unsigned long n_vs, n_vs_end; // 1.8.31: such cycles; ended by another view change
+static int tr_nav;         // 1.8.34: the waiting cycle is a library folder change's (nav_clean)
+static unsigned long n_nav, n_nav_plain, n_nav_arm, n_nav_clean, n_nav_end; // 1.8.34: see the header ("nav")
 static double tr_t0;       // when it was announced
 static Rect tr_box;        // everything updated on screen since then
 static int tr_withdrawn;   // its stock flash was withdrawn in time
@@ -1978,6 +2007,7 @@ static void write_status(const char *qid, const char *rc) {
                      "\"page\":[%d,%d,%d,%d,%lu,%lu,%lu,%d,%d],"
                      "\"cd\":[%d,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%d,%.4f,%.4f,%lu,%lu,%lu],"
                      "\"wh\":[%d,%d,%d,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%ld,%ld],\"tfMono\":[%d,%d,%lu],"
+                     "\"nav\":[%d,%d,%.2f,%lu,%lu,%lu,%lu,%lu],"
                      "\"procAvgMs\":%.2f,\"procMaxMs\":%.2f,\"fb\":%d,\"v\":\"%s\"}",
                      qid, fb && prev_valid ? 1 : 0, rec, scope, s.ghost, s.ghost_active, s.hot, s.maxcell,
                      s.hot ? s.x0 : 0, s.hot ? s.y0 : 0, s.hot ? s.x1 - s.x0 : 0, s.hot ? s.y1 - s.y0 : 0, s.light,
@@ -2006,6 +2036,7 @@ static void write_status(const char *qid, const char *rc) {
                      __atomic_load_n(&wh_active, __ATOMIC_RELAXED), __atomic_load_n(&wh_owed, __ATOMIC_RELAXED), wh_off,
                      n_wh_hide, n_wh_absorb, n_wh_reveal, n_wh_stock, n_wh_early, n_wh_wd, n_wh_bad, n_wh_no, wh_chk_n, wh_chk_bad,
                      cfg.tf_mono, cfg.tf_mono_min, n_turn_mono,
+                     cfg.nav_clean, cfg.nav_min, cfg.nav_quiet, n_nav, n_nav_plain, n_nav_arm, n_nav_clean, n_nav_end,
                      n_updates ? proc_ms_total / n_updates : 0.0, proc_ms_max, fb ? 1 : 0, GG_VERSION);
     if (n > 0 && n < (int)sizeof buf) write_file(RUNDIR "/status.json", buf, (size_t)n);
 }
@@ -2037,6 +2068,7 @@ static void set_defer(int on) {
     int back = tr_withdrawn && t_last_update <= tr_vc_last ? restore_pending() : 0;
     tr_active = 0;
     tr_vs = 0;
+    tr_nav = 0; // 1.8.34
     glog("defer %d during view change %s: cycle ended%s", on, tr_what, back > 0 ? ", stock flash given back" : "");
 }
 
@@ -2050,6 +2082,18 @@ static void set_vs_open(int on) {
     tr_active = 0;
     tr_vs = 0;
     glog("vs_open 0 during view change %s: cycle ended%s", tr_what, back > 0 ? ", stock flash given back" : "");
+}
+
+// 1.8.34: nav_clean turned off while a folder change's cycle waits ends it (it withdrew nothing: nothing to give back)
+static void set_nav_clean(int on) {
+    on = on ? 1 : 0;
+    if (on == cfg.nav_clean) return;
+    cfg.nav_clean = on;
+    if (on || !tr_active || !tr_nav) return;
+    tr_active = 0;
+    tr_nav = 0;
+    n_nav_end++;
+    glog("nav_clean 0 during view change %s: cycle ended", tr_what);
 }
 
 static int clamp_i(double d, int lo, int hi) { return d < lo ? lo : d > hi ? hi : (int)d; }
@@ -2121,6 +2165,9 @@ static void set_param(const char *k, const char *v) {
     else if (!strcmp(k, "tf_idle")) cfg.tf_idle = clamp_i(d, 0, 1);
     else if (!strcmp(k, "tf_mono")) cfg.tf_mono = clamp_i(d, 0, 1); // 1.8.33
     else if (!strcmp(k, "tf_mono_min")) cfg.tf_mono_min = clamp_i(d, 0, 10000);
+    else if (!strcmp(k, "nav_clean")) set_nav_clean(clamp_i(d, 0, 1)); // 1.8.34
+    else if (!strcmp(k, "nav_min")) cfg.nav_min = clamp_i(d, 0, 10000);
+    else if (!strcmp(k, "nav_quiet")) cfg.nav_quiet = d >= 0.1 && d <= 1.0 ? d : d > 1.0 ? 1.0 : 0.1; // NaN: 0.1
     else if (!strcmp(k, "page_min")) cfg.page_min = clamp_d(d, 0.2, 1.0);
     // 1.8.5 (see the header); the settle clock ticks for 4 s after an update: a longer page_settle would never be met
     else if (!strcmp(k, "page_gap")) cfg.page_gap = clamp_i(d, 1, 50);
@@ -4816,6 +4863,7 @@ static void tr_begin(const char *what) {
         tr_inked = 0;
         tr_sd = 0;
         tr_vs = 0; // 1.8.31: on_view_change sets it
+        tr_nav = 0; // 1.8.34: on_nav sets it
     }
     tr_vc_last = t; // the clean waits for this view's first frame too
     tr_inked = 0;   // ink drawn before belonged to the previous view
@@ -4837,11 +4885,18 @@ static int on_view_change(const char *m) {
             n_vs_end++;
             glog("view change %.40s while %s waited for its clean (vs_open): its own stock flash goes out, cycle ended",
                  kind, tr_what);
+        } else if (tr_active && tr_nav) { // 1.8.34: the same for a folder change's cycle (a document opens, say)
+            tr_active = 0;
+            tr_nav = 0;
+            n_nav_end++;
+            glog("view change %.40s while %s waited for its clean (nav_clean): its own stock flash goes out, cycle ended",
+                 kind, tr_what);
         }
         return 0;
     }
     tr_begin(kind);
     tr_vs = vs;
+    tr_nav = 0; // 1.8.34: a view change that joins a folder change's cycle makes it its own (its rules, its quiet)
     if (vs) n_vs++;
     __atomic_store_n(&wd_vs, vs, __ATOMIC_RELAXED);
     if (promote_live && turn_full_np) { // second review: a turn's byte (turn_full) no frame took yet is taken back
@@ -4853,6 +4908,48 @@ static int on_view_change(const char *m) {
         return 4;
     }
     return 1;
+}
+
+// 1.8.34 (nav_clean, see the header): "GGQ <id> nav" from tools/foldernav.js at the library's currentFolderIdChanged.
+// It comes before the new folder's frame, so the panel's state buffer still holds the view being left. With mu held.
+// With nav_clean 0 nothing is read and nothing changes. The answer is for the log.
+static const char *on_nav(void) {
+    if (!cfg.nav_clean) return "off";
+    n_nav++;
+    const char *no = sleeping                                        ? "the display sleeps"
+                     : !defer_base_live() || !fb || n_updates == 0 ? "the clock or the frame is not there yet"
+                     : sd_visible                                    ? "a document is up"
+                     : kb_on                                         ? "the keyboard is up"
+                                                                     : NULL;
+    if (no) {
+        glog("folder change: %s, no clean", no);
+        return "skipped";
+    }
+    if (tr_active && tr_nav) { // the clean of the change before has not gone out yet: one clean for both
+        tr_begin("FolderChange");
+        n_nav_arm++;
+        glog("folder change while the one before waits for its clean: joined, one clean for both");
+        return "joined";
+    }
+    long px = 0, col = 0, ch = 0;
+    if (!cd_state_chroma(&px, &col, &ch) || px <= 0) {
+        glog("folder change: the panel's state cannot be read, no clean");
+        return "unreadable";
+    }
+    if (cfg.nav_min > 0 && (ch <= 0 || ch * 10000 < (long)cfg.nav_min * px)) {
+        n_nav_plain++;
+        glog("folder change: the view being left holds next to no colour (%ld unbalanced of %ld colour samples, %ld read, "
+             "nav_min %d): no clean", ch, col, px, cfg.nav_min);
+        return "plain";
+    }
+    int join = tr_active; // another view change's cycle waits: this change joins it and keeps its rules
+    tr_begin("FolderChange");
+    if (!join) tr_nav = 1;
+    n_nav_arm++;
+    glog("folder change: the view being left holds colour (%ld unbalanced of %ld colour samples, %ld read, nav_min %d) "
+         "-> one whole-screen in-place clean once the folder is drawn and quiet for %.2f s%s", ch, col, px, cfg.nav_min,
+         join ? (tr_vs ? cfg.vs_quiet : cfg.tr_quiet) : cfg.nav_quiet, join ? " (joins the waiting view change)" : "");
+    return "armed";
 }
 
 // 1.8: ScreenDriver lines (category xofm.modules.devicesceneview.screendriver), with mu held. 1 = a document close
@@ -5075,7 +5172,12 @@ static int on_power_line(const char *m) {
     }
     if (kbo_req) kbo_drop("the display goes to sleep", now_s());
     int back = 0;
-    if (tr_active) {
+    if (tr_active && tr_nav) { // 1.8.34: a folder change's cycle withdrew nothing: there is nothing to give back
+        tr_active = 0;
+        tr_nav = 0;
+        n_nav_end++;
+        glog("view change %s: the display goes to sleep %.0f ms later, no clean", tr_what, (now_s() - tr_t0) * 1000.0);
+    } else if (tr_active) {
         back = 1; // give it back even if the helper is still looking for it (it stops once sleeping is set)
         tr_active = 0;
         n_sleep_back++;
@@ -5395,7 +5497,16 @@ static const char *deferred_clean(int from_hb, int pen) {
         pthread_mutex_unlock(&mu);
         return "aged";
     }
-    double tq = tr_vs ? cfg.vs_quiet : cfg.tr_quiet; // 1.8.31: a SettingsOpened cycle of vs_open has its own
+    if (tr_nav && sd_visible) { // 1.8.34: a document came up before the folder change's clean: it has its own refresh
+        tr_active = 0;
+        tr_nav = 0;
+        n_nav_end++;
+        glog("view change %s: a document came up meanwhile, no clean", tr_what);
+        pthread_mutex_unlock(&mu);
+        return "aged";
+    }
+    // 1.8.31: a SettingsOpened cycle of vs_open has its own quiet; 1.8.34: a folder change's (nav_clean) too
+    double tq = tr_vs ? cfg.vs_quiet : tr_nav ? cfg.nav_quiet : cfg.tr_quiet;
     double quiet = from_hb ? TR_HB_QUIET : tr_inked && tq < TR_INK_QUIET ? TR_INK_QUIET : tq;
     // minor ui updates (sync icons) are not part of the view's drawing: t_last_major skips them
     if (!drawn ||                                                         // nothing redrawn yet
@@ -5411,6 +5522,7 @@ static const char *deferred_clean(int from_hb, int pen) {
     Rect r = tr_box, r0 = tr_box; // r0: the changed area itself (1.8.3: a retry pads it once again, not twice)
     double age = t - tr_t0, wait0 = tr_wait_t;
     int wd = tr_withdrawn, late = tr_late, inked = tr_inked, kbh = tr_kb_held, vs = tr_vs; // 1.8.31: vs
+    int nav = tr_nav; // 1.8.34
     char what[48];
     snprintf(what, sizeof what, "%s", tr_what);
     tr_active = 0;
@@ -5445,6 +5557,7 @@ static const char *deferred_clean(int from_hb, int pen) {
         n_tr_clean++;
         n_rclean_ok++;
         if (up) n_upgrade++;
+        if (nav) n_nav_clean++; // 1.8.34
         model_clean_rect(r);
     } else if (rc_retry(rc)) {
         // try again at the next settle ("pending": after the frame that takes the other stock flash; if that
@@ -5460,6 +5573,7 @@ static const char *deferred_clean(int from_hb, int pen) {
             tr_kb_held = kbh;
             tr_wait_t = wait0;
             tr_vs = vs; // 1.8.31
+            tr_nav = nav; // 1.8.34
         }
         rect_union(&tr_box, r0);
         if (!strcmp(rc, "inflight") && tr_wait_t <= 0) {
@@ -5476,7 +5590,7 @@ static const char *deferred_clean(int from_hb, int pen) {
         if (up) snprintf(wb, sizeof wb, " (whole screen: the panel stayed busy)");
         else if (wait0 > 0) snprintf(wb, sizeof wb, " (after waiting %.0f ms for the panel)", (t - wait0) * 1000.0);
         glog("view change %s%s: in-place clean %d,%d %dx%d %.0f ms later%s%s, stock flash %s (%s) -> %s", what,
-             vs ? " (vs_open)" : "", r.x, r.y, r.w,
+             vs ? " (vs_open)" : nav ? " (nav_clean)" : "", r.x, r.y, r.w,
              r.h, age * 1000.0, inked ? " (after writing)" : "", wb, late ? "went out anyway" : wd ? "withdrawn" : "not seen",
              swb, rc);
     }
@@ -5607,6 +5721,11 @@ static void our_handler(int type, const QMessageLogContext *ctx, const QString *
                 rc = do_test_update(0, v[0], v[1], v[2], &r);
             }
             glog("%s wf %d pm %d flags %d rect %d,%d %dx%d -> %s", cmd, v[0], v[1], v[2], v[3], v[4], v[5], v[6], rc);
+        } else if (!strcmp(cmd, "nav")) {
+            // 1.8.34: the library's current folder changed (tools/foldernav.js); with nav_clean 0 nothing happens
+            pthread_mutex_lock(&mu);
+            rc = on_nav();
+            pthread_mutex_unlock(&mu);
         } else if (!strcmp(cmd, "caps")) {
             void *fbo;
             int st = xo_check(&fbo);
