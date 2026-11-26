@@ -10,7 +10,7 @@ bash settings.sh KEY VALUE
 
 A setting works at once and lasts **until the tablet or its interface restarts**; after that the built-in
 defaults are back. There is no settings file that survives a restart in this release. To make another behaviour
-permanent, change the default in `ggsense/ggsense-1.8.32.c` and rebuild ([BUILDING.md](BUILDING.md)).
+permanent, change the default in `ggsense/ggsense-1.8.33.c` and rebuild ([BUILDING.md](BUILDING.md)).
 
 Some settings are sent by the start-up extras (README, "Start-up extras") at every start of the interface. A key an
 extra sends therefore comes back at the next start. To change it for good, install again with another set, for
@@ -60,17 +60,25 @@ bash settings.sh wt_static 1
 
 ## Black-and-white pages
 
-With the `bwturn` start-up extra (installed by default) the engine gets `tf_chroma 0`: every page with content turns like a colour page, with one full refresh and the white tail. A blank page still turns without a flash. Without the extra, the build's default is `tf_chroma 25` (only colour pages turn that way) and black-and-white page turns are flash-free.
+With the `bwturn` start-up extra (installed by default) the engine gets `tf_chroma 0`: every page with a colour sample turns like a colour page, with one full refresh and the white tail; the greys of a scanned page count as colour samples. With the `bwtext` extra (installed by default, ggsense 1.8.33 or later) the engine also gets `tf_mono 1`: a page with no colour at all, such as black text on white in a plain text PDF, turns that way too. A blank page still turns without a flash. Without the extras, the build's defaults are `tf_chroma 25` (only colour pages turn that way) and `tf_mono 0`, and black-and-white page turns are flash-free.
 
 | Key | Values | Meaning |
 |---|---|---|
-| `tf_chroma` | default 25; 0 = every page with content turns like a colour page | The share of colour that makes a page a colour page |
+| `tf_chroma` | default 25; 0 = every page with a colour sample turns like a colour page | The share of colour that makes a page a colour page |
+| `tf_mono` | 0 or 1, default 0 (the `bwtext` extra sends 1) | 1: a page without any colour sample that holds black-and-white content turns like a colour page |
+| `tf_mono_min` | 0 to 10000, default 30 | That content: how many of 10000 pixels must not be white (30 = 0.3 %, by estimate about one line of text). Every 16th row of the panel's state is read; the toolbar strip and the page-number strip are left out |
 
-Go back to the default until the next restart:
+Go back to the defaults until the next restart:
 
 ```bash
 bash settings.sh tf_chroma 25
 ```
+
+```bash
+bash settings.sh tf_mono 0
+```
+
+The status JSON shows the second pair as `"tfMono":[tf_mono, tf_mono_min, turns promoted that way]`.
 
 ## View changes, Settings and the keyboard
 
@@ -100,7 +108,7 @@ bash settings.sh kb_open_full 0
 ## Other keys
 
 The engine has many more keys (thresholds, timings, the shape of the compensating drive). They are documented in
-the long comment at the top of `ggsense/ggsense-1.8.32.c`. We swept 48 combinations of the shape keys and none
+the long comment at the top of `ggsense/ggsense-1.8.33.c`. We swept 48 combinations of the shape keys and none
 beat the defaults ([WHAT-WE-TRIED.md](WHAT-WE-TRIED.md), section 2.5), so they are best left alone.
 
 ## Switching GhostGuard off for a while

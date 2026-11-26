@@ -47,9 +47,13 @@ Running `bash install.sh` again is always safe: it skips what is already done.
 ## It runs, but I still see ghosting
 
 - **Check what kind of page it is.** Only turns *away from* a page with real colour get the full refresh.
-  With the `bwturn` extra (installed by default) black-and-white pages turn like colour pages. Without it they
-  are turned without a flash and keep a small trace by design; after many such pages a view change (closing the
-  document, opening the page overview) cleans the screen.
+  With the `bwturn` and `bwtext` extras (installed by default) black-and-white pages turn like colour pages:
+  `bwturn` for scanned and grey pages, `bwtext` (ggsense 1.8.33) for pages with no colour at all, such as black
+  text on white. Without them they are turned without a flash and keep a small trace by design; after many such
+  pages a view change (closing the document, opening the page overview) cleans the screen.
+- **After closing a document.** The close itself is the same for every kind of document: one full refresh at
+  the change. What differs is how the document's pages were turned before it; with the default extras every page
+  with content is turned with one full refresh. Above 28 °C (next point) a faint trace can stay all the same.
 - **The first turn after opening a document** and a turn from a black-and-white page onto a colour page are not
   treated specially in this release.
 - **Warm tablet.** Above 28 °C panel temperature (long use while charging, sunlight) the correction for colour
@@ -62,10 +66,10 @@ cleanest variant in our tests.
 
 ## An extra does something I do not like
 
-The four start-up extras (README, "Start-up extras") are each easy to undo.
+The five start-up extras (README, "Start-up extras") are each easy to undo.
 
-- **Now, until the next restart:** `bash settings.sh tf_chroma 25` (`bwturn`: colour pages only), `bash settings.sh defer 1` (`viewchange`), `bash settings.sh vs_open 0` and `bash settings.sh kb_open_full 0` (`settingskb`).
-- **For good:** the extras send their settings again at every start, so run the installer again with another set and restart the tablet: `GG_EXTRAS="bwturn ggrefresh" bash install.sh` keeps only the named ones, `GG_EXTRAS=none bash install.sh` installs none.
+- **Now, until the next restart:** `bash settings.sh tf_chroma 25` (`bwturn`: colour pages only), `bash settings.sh defer 1` (`viewchange`), `bash settings.sh vs_open 0` and `bash settings.sh kb_open_full 0` (`settingskb`), `bash settings.sh tf_mono 0` (`bwtext`: pages without colour turn without a flash again).
+- **For good:** the extras send their settings again at every start, so run the installer again with another set and restart the tablet: `GG_EXTRAS="bwturn ggrefresh" bash install.sh` keeps only the named ones, `GG_EXTRAS=none bash install.sh` installs none. Without `bwtext` only: `GG_EXTRAS="bwturn ggrefresh viewchange settingskb" bash install.sh`.
 - **An extra shows `<name> not confirmed`** in the start's result line (`bash status.sh log`). GhostGuard still runs; the extra did not take. Restart the tablet; if it stays, open an issue with the log.
 
 ## The refresh button is not there

@@ -16,9 +16,9 @@
 # Options:  GG_HOST=name-or-address bash install.sh    use another SSH host than "remarkable" / root@10.11.99.1
 #           bash install.sh --yes                      answer yes to every question (for people who read the script)
 #           GG_EXTRAS="bwturn ggrefresh" bash install.sh
-#                                                      install only these start-up extras (default: all four,
-#                                                      "bwturn ggrefresh viewchange settingskb"; GG_EXTRAS=none: none;
-#                                                      README, "Start-up extras")
+#                                                      install only these start-up extras (default: all five,
+#                                                      "bwturn ggrefresh viewchange settingskb bwtext"; GG_EXTRAS=none:
+#                                                      none; README, "Start-up extras")
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 # The firmware builds this release knows, one per line:
@@ -43,7 +43,7 @@ ask()  { # ask "question": returns 0 on yes
 sha256q() { if command -v shasum > /dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1; else sha256sum "$1" | cut -d' ' -f1; fi; }
 
 # the start-up extras (tools/<name>.js), always installed in this order
-ALL_EXTRAS="bwturn ggrefresh viewchange settingskb"
+ALL_EXTRAS="bwturn ggrefresh viewchange settingskb bwtext"
 WANT=${GG_EXTRAS-$ALL_EXTRAS}
 [ "$WANT" = none ] && WANT=""
 for e in $WANT; do
@@ -62,7 +62,7 @@ done
 command -v md5 > /dev/null 2>&1 || command -v md5sum > /dev/null 2>&1 || die "neither 'md5' nor 'md5sum' found"
 for f in prebuilt/ggsense.so prebuilt/ggsense-3.29.0.so tools/ggtool tools/clock14f.js ghostguard/ghostguard.qmd ghostguard/control.json \
          deploy/20-gglog.conf deploy/persist_install.sh tools/bwturn.js tools/ggrefresh.js tools/viewchange.js \
-         tools/settingskb.js; do
+         tools/settingskb.js tools/bwtext.js; do
     [ -f "$HERE/$f" ] || die "the file $f is missing: download the whole project again"
 done
 echo "ok"

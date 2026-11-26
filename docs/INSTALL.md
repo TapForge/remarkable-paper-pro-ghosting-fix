@@ -119,8 +119,9 @@ If any part stops with `STOPPED:`, nothing further is changed. Read the message,
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md), fix it and run `bash install.sh` again; parts that are already done are
 skipped.
 
-**Optional: choosing the extras.** The installer also installs the four start-up extras (see the README,
-"Start-up extras"): a black-and-white page turn like the colour one, a refresh button, and cleaner view changes.
+**Optional: choosing the extras.** The installer also installs the five start-up extras (see the README,
+"Start-up extras"): a black-and-white page turn like the colour one (two extras: scanned or grey pages, and pages
+with no colour at all), a refresh button, and cleaner view changes.
 You do not have to do anything to get them. To install only some of them, or none, set `GG_EXTRAS` for the run:
 
 ```bash
@@ -128,7 +129,7 @@ GG_EXTRAS="bwturn ggrefresh" bash install.sh
 ```
 
 `GG_EXTRAS=none bash install.sh` installs none (then the behaviour is that of ggsense 1.8.30). The extras are
-`bwturn`, `ggrefresh`, `viewchange` and `settingskb`, always installed in this order. To change the set later,
+`bwturn`, `ggrefresh`, `viewchange`, `settingskb` and `bwtext`, always installed in this order. To change the set later,
 run `install.sh` again with another `GG_EXTRAS`, then restart the tablet.
 
 ## Step 6: Wait four minutes
@@ -147,7 +148,7 @@ After the restart:
 
    The last line should say `RESULT: GhostGuard is running.`
    `bash status.sh log` shows the start's result line, which names the extras, for example
-   `... extras: bwturn on, ggrefresh on, viewchange on, settingskb on`. An extra that was not confirmed shows as
+   `... extras: bwturn on, ggrefresh on, viewchange on, settingskb on, bwtext on`. An extra that was not confirmed shows as
    `<name> not confirmed`; GhostGuard still runs.
 
 From now on this happens by itself after every start of the tablet: about three minutes after you last touched it,
@@ -158,8 +159,8 @@ You can unplug the cable. The computer is only needed again to check, change, up
 ## Step 7: Try it
 
 Open a colour PDF and turn some pages. A turn away from a colour page is now one short full refresh and the old
-page should be gone. With the `bwturn` extra (installed by default) black-and-white pages turn the same way, with
-one full refresh; without it they turn without a flash.
+page should be gone. With the `bwturn` and `bwtext` extras (installed by default) black-and-white pages turn the same
+way, scanned ones and plain text ones, with one full refresh; without them they turn without a flash.
 
 With the `ggrefresh` extra the document toolbar has a refresh button right below undo/redo. A tap is one full
 refresh of the screen. It appears only once GhostGuard has started, a few minutes after a boot.
@@ -251,7 +252,7 @@ If you prefer not to run a script that configures things for you, these are the 
 4. The boot installer (without `--go` it only shows what it would do):
 
    ```bash
-   bash deploy/persist_install.sh --go --so prebuilt/ggsense.so --clock tools/clock14f.js --extra tools/bwturn.js --extra tools/ggrefresh.js --extra tools/viewchange.js --extra tools/settingskb.js
+   bash deploy/persist_install.sh --go --so prebuilt/ggsense.so --clock tools/clock14f.js --extra tools/bwturn.js --extra tools/ggrefresh.js --extra tools/viewchange.js --extra tools/settingskb.js --extra tools/bwtext.js
    ```
 
    Each `--extra FILE` installs one start-up extra; leave them out for none.

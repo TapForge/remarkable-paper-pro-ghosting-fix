@@ -6,7 +6,7 @@ faint copy of the page before it.
 
 [![Device: reMarkable Paper Pro](https://img.shields.io/badge/device-reMarkable%20Paper%20Pro-1f6feb)](#tested-on)
 [![Software: 3.29](https://img.shields.io/badge/software-3.29-d29922)](#supported-software)
-[![Engine: ggsense 1.8.32](https://img.shields.io/badge/engine-ggsense%201.8.32-8250df)](docs/HOW-IT-WORKS.md)
+[![Engine: ggsense 1.8.33](https://img.shields.io/badge/engine-ggsense%201.8.33-8250df)](docs/HOW-IT-WORKS.md)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-2ea043)](LICENSE)
 
 <p align="center">
@@ -105,7 +105,7 @@ No programming needed: you paste one command and answer the installer's question
 Every screen and every question of the installer is described in **[docs/INSTALL.md](docs/INSTALL.md)**. If a
 step stops, **[docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md)** has the fix.
 
-The installer adds the four [start-up extras](#start-up-extras) by default; `GG_EXTRAS=none bash install.sh`
+The installer adds the five [start-up extras](#start-up-extras) by default; `GG_EXTRAS=none bash install.sh`
 installs none.
 
 ## Uninstall
@@ -122,7 +122,7 @@ The screen restarts once and the tablet is back to its stock behaviour, also aft
 
 Open a PDF with colour (a textbook, a magazine) and turn a few pages. Each turn away from a colour page is now one
 short full refresh, and the page behind it should be gone. With the default extras a black-and-white page turns the
-same way; without the `bwturn` extra it stays flash-free. The document toolbar also gets a refresh button (see
+same way, a scanned one as well as a plain text page; without the `bwturn` and `bwtext` extras it stays flash-free. The document toolbar also gets a refresh button (see
 [Start-up extras](#start-up-extras)). `bash status.sh` on the computer prints `RESULT: GhostGuard is running.`
 
 ## What changes, screen by screen
@@ -130,8 +130,8 @@ same way; without the `bwturn` extra it stays flash-free. The document toolbar a
 | Situation | Stock software | With GhostGuard |
 |---|---|---|
 | Page turn on a colour page | fast partial update, the old page shows through | **one** full refresh (about 1 s), corrected so that the old text does not stay behind |
-| Page turn on a black-and-white page | fast partial update, a faint trace | with the start-up extra `bwturn` (installed by default): the turn of a colour page, **one** full refresh with no visible trace. Without it: no flash, and a trace reduced by a compensating drive |
-| Closing a document | a flash that leaves residue | one full refresh at the moment of the change, with the white tail; no ghost phase, no late flash (extra `viewchange`). Without it: the new view first, one clean in-place refresh 0.6-0.9 s later |
+| Page turn on a black-and-white page | fast partial update, a faint trace | with the start-up extras `bwturn` and `bwtext` (installed by default): the turn of a colour page, **one** full refresh with no visible trace (`bwturn` for scanned and grey pages, `bwtext` for pages with no colour at all, such as plain text PDFs). Without them: no flash, and a trace reduced by a compensating drive |
+| Closing a document | a flash that leaves residue | one full refresh at the moment of the change, with the white tail; no ghost phase, no late flash (extra `viewchange`). It is the same for every kind of page; with the default extras every page with content was turned with one full refresh, so a black-and-white document closes from the same clean state as a colour one. Without `viewchange`: the new view first, one clean in-place refresh 0.6-0.9 s later |
 | Opening and closing Settings | a flash that leaves residue | one clean in-place refresh about half a second after the change, on the finished view (extra `settingskb`) |
 | On-screen keyboard | closing: a flash that leaves residue | opening: one clean in-place refresh about 0.5 s later, before the first key (extra `settingskb`); closing: one clean refresh after the screen has settled |
 | Menus, pop-ups, typing, handwriting | – | unchanged, no added flash |
@@ -177,7 +177,7 @@ is not synced is lost.
 
 A page turn becomes one full refresh of about a second; that refresh is what clears the old page. Menus, pop-ups,
 typing and handwriting get no added flash. Black-and-white pages can stay flash-free (install without the
-`bwturn` extra), and [docs/SETTINGS.md](docs/SETTINGS.md) has a flash-free mode for colour pages too, at the price
+`bwturn` and `bwtext` extras), and [docs/SETTINGS.md](docs/SETTINGS.md) has a flash-free mode for colour pages too, at the price
 of a patchy background.
 
 ### Can it damage my tablet?
@@ -230,14 +230,15 @@ Short version of what we measured ([docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) 
   short "white tail": seven otherwise idle frames at −12 V on the 43 ink-to-white transitions. That pushes the
   leftover of the old text to white inside the same refresh, so no second pass is needed.
 - **Black-and-white pages:** with the `bwturn` extra they turn like colour pages (one full refresh with the white
-  tail). Without it the turn stays flash-free: held pixels get a small compensating voltage, and the
+  tail); a page with no colour at all (black text on white, as in plain text PDFs) needs the `bwtext` extra for
+  that. Without them the turn stays flash-free: held pixels get a small compensating voltage, and the
   white-to-white flips are parked at 0 V for the length of the turn.
 - **View changes:** with the `viewchange` extra xochitl's own full refresh stays at the moment of the change.
   Without it the stock flash is withdrawn and one clean in-place refresh follows when the screen is still.
   For Settings (opening and closing) and for the keyboard opening, the `settingskb` extra brings back the
   deferred cycle: one whole-screen in-place clean once the new view is finished.
 
-The engine is ggsense 1.8.32. Four small start-up extras switch these behaviours on; see
+The engine is ggsense 1.8.33. Five small start-up extras switch these behaviours on; see
 [Start-up extras](#start-up-extras).
 
 We tried about twenty other approaches first: cleaning after every page, cleaning every N pages, flash-free
@@ -248,16 +249,17 @@ compensation for colour pages, two refreshes per turn, a white screen in between
 
 A start-up extra is a small JavaScript file `tools/<name>.js` that GhostGuard sends to the tablet's interface after
 every start of `xochitl`, as the last step of `deploy/boot/ggapply.sh`, after the clock and its status check, in a
-fixed order. `install.sh` installs all four by default. The start's result line names them, for example
-`ACTIVE: ggsense 1.8.32 in xochitl 1554, defer 1, triggers on; keyboard watcher on; splash cleaned; extras: bwturn on, ggrefresh on, viewchange on, settingskb on`.
+fixed order. `install.sh` installs all five by default. The start's result line names them, for example
+`ACTIVE: ggsense 1.8.33 in xochitl 1554, defer 1, triggers on; keyboard watcher on; splash cleaned; extras: bwturn on, ggrefresh on, viewchange on, settingskb on, bwtext on`.
 An extra that is not confirmed does not stop GhostGuard; the line then says `<name> not confirmed`.
 
 | Extra | What it does | Undo now (until the next restart) |
 |---|---|---|
-| `bwturn` | Black-and-white and grey pages turn like colour pages: one full refresh with the white tail. A blank page still turns without a flash. | `bash settings.sh tf_chroma 25` |
+| `bwturn` | Scanned black-and-white and grey pages turn like colour pages: one full refresh with the white tail. Pages with no colour at all (plain text) need `bwtext` as well. A blank page still turns without a flash. | `bash settings.sh tf_chroma 25` |
 | `ggrefresh` | A refresh button in the document toolbar, right below undo/redo. A tap is one full in-place refresh of the screen (at most one every 2.5 s, not while the tablet sleeps). It moves and hides with the toolbar. It is made again after every start of `xochitl`, so it appears only once GhostGuard has started (a few minutes after a boot). | `python3 -I tools/ggq.py tools/ggrefresh.js --sub GGRCMD=kill` |
 | `viewchange` | Sets `defer 0`: at a view change xochitl's own full refresh stays, so the new view's first frame is one full refresh. | `bash settings.sh defer 1` |
 | `settingskb` | One clean in-place refresh about half a second after Settings opens or closes, and after the on-screen keyboard opens (needs ggsense 1.8.31 or later). | `bash settings.sh vs_open 0` and `bash settings.sh kb_open_full 0` |
+| `bwtext` | Pages with no colour at all (black text on white, such as plain text PDFs) turn like colour pages too: one full refresh with the white tail. Without it the engine took such a page for a blank one and turned it without a flash, so the document could come to its close with the traces of its earlier pages. A blank page still turns without a flash (needs ggsense 1.8.33 or later). | `bash settings.sh tf_mono 0` |
 
 Settings sent by extras live in the engine's memory only and are sent again at every start. To change one for good,
 install again with another set:
@@ -328,13 +330,14 @@ Run these on the computer, in the project folder, with the tablet connected by U
 
 ```
 install.sh, uninstall.sh, status.sh, settings.sh   the four commands for users
-prebuilt/ggsense.so     the engine for software 3.29.1, built from ggsense/ggsense-1.8.32.c (aarch64)
+prebuilt/ggsense.so     the engine for software 3.29.1, built from ggsense/ggsense-1.8.33.c (aarch64)
 prebuilt/ggsense-3.29.0.so   the same source built for software 3.29.0 (only the expected build-id differs)
 ggsense/                engine source, unit tests, fuzz test, build script
 ghostguard/             the small QML part that runs inside the tablet's interface
 deploy/                 the boot-time installer, guards, rescue and rollback scripts
 tools/                  helper programs (input watcher, table tool, command sender) and the start-up extras:
-                        bwturn.js, ggrefresh.js, viewchange.js, settingskb.js (plus the clock and keyboard watcher);
+                        bwturn.js, ggrefresh.js, viewchange.js, settingskb.js, bwtext.js (plus the clock and keyboard
+                        watcher);
                         fwcmp.py compares the places GhostGuard hooks in two builds of the tablet's main program
 docs/                   the documents above; docs/media/ holds the pictures of this page
 ```

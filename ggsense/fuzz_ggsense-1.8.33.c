@@ -2,7 +2,7 @@
 // Invariants: no crash; a non-empty tr_box stays on screen; counters only grow; tr_active implies defer on
 // or a cycle started before defer went off (set_defer ends cycles, so: tr_active implies cfg.defer).
 #define RUNDIR TESTRUN
-#include "ggsense-1.8.32.c"
+#include "ggsense-1.8.33.c"
 
 static uint8_t *frame;
 static unsigned long long rng = 88172645463325252ULL;
@@ -81,7 +81,9 @@ static void shift_time(double s) {
 
 // 1.8.26: what the chroma gate must say for the page the host "holds" (the promise to the reader of a scanned book)
 static int fz_colour_page(void) {
-    if (host_colour <= 0) return 0;
+    // 1.8.33 (tf_mono): no colour sample at all; such a page is promoted only for black-and-white content
+    if (host_colour == 0) return cfg.tf_mono && host_ink > 0 && host_ink * 10000 >= (long)cfg.tf_mono_min * host_ink_px;
+    if (host_colour < 0) return 0;
     if (cfg.tf_chroma <= 0) return 1;
     long ch = (long)host_colour * host_chroma / 100;
     return ch * 100 >= (long)cfg.tf_chroma * host_colour && ch * 10000 >= (long)cfg.tf_chroma_min * host_px;
@@ -157,6 +159,7 @@ int main(int argc, char **argv) {
         if (!rnd(4)) host_cd_verdict = rnd(3); // 1.8.13: what the host helper answers to the next page turns
         if (!rnd(6)) host_colour = rnd(3) ? 300 * rnd(2) : -1; // 1.8.22: what the page on the screen "holds" (turn_full)
         if (!rnd(8)) { host_chroma = rnd(3) ? 100 : (int)rnd(101); host_px = rnd(2) ? 0 : 218700; } // 1.8.26: how much of it is real colour
+        if (!rnd(6)) { unsigned r = rnd(5); host_ink = r == 0 ? -1 : r == 1 ? 0 : r == 2 ? 588 + (long)rnd(2) : 9000; } // 1.8.33
         if (op >= 116) {
             // 1.8.26: a reader turns the pages of an open document (what turn_full 2 is for). Sometimes the scene is
             // set first (the view up, the pen away, more than 10 s after the open, a colour page or a scanned one);
@@ -179,8 +182,10 @@ int main(int argc, char **argv) {
                     host_wh_state = rnd(10) ? 1 : (int)rnd(2) - 1;
                     if (rnd(8)) { xo_state = 0; hb_t = now_s(); ggq("qml", "GGQ 81 set defer 1"); } // the clock is alive
                 }
-                if (rnd(5)) { host_colour = 300; host_chroma = 100; host_px = 0; }
-                else { host_colour = 12000; host_chroma = 6; host_px = 218700; } // a scanned black-and-white page
+                { unsigned pg = rnd(6);
+                  if (pg < 4) { host_colour = 300; host_chroma = 100; host_px = 0; }
+                  else if (pg == 4) { host_colour = 12000; host_chroma = 6; host_px = 218700; } // a scanned black-and-white page
+                  else { host_colour = 0; host_ink = rnd(4) ? 9000 : 0; } } // 1.8.33: black text on white (or a blank page)
                 shift_time(11.0);
             }
             unsigned turns = 1 + rnd(3);
@@ -256,13 +261,16 @@ int main(int argc, char **argv) {
                                          "GGQ 9 set turn_full 2", "GGQ 9 set turn_full 2", "GGQ 9 set turn_full 2",
                                          "GGQ 9 set tf_idle 0", "GGQ 9 set tf_idle 1", "GGQ 9 set tf_chroma 0",
                                          "GGQ 9 set tf_chroma 25",
+                                         // 1.8.33: plain black-and-white pages
+                                         "GGQ 9 set tf_mono 1", "GGQ 9 set tf_mono 0", "GGQ 9 set tf_mono_min 0",
+                                         "GGQ 9 set tf_mono_min 30",
                                          // 1.8.29: the white intermediate
                                          "GGQ 9 set turn_full 3", "GGQ 9 set turn_full 3"};
             unsigned k = rnd(23);
             if (k < 7) ggq("xofm.modules.devicesceneview.screendriver", sdl[rnd(26)]);
             else if (k < 9) ggq("rm.batterymanager", pwl[rnd(7)]);
             else if (k < 11) {
-                const char *o = opts[rnd(sizeof opts / sizeof opts[0])]; // 1.8.26: 54 of them
+                const char *o = opts[rnd(sizeof opts / sizeof opts[0])]; // 1.8.26: 54 of them (1.8.33: 60)
                 ggq("qml", o);
                 // 1.8.3: the text option never turns the band clean on (an old clock sends "set kb_open_clean 1")
                 if (strstr(o, "kb_open_clean") && cfg.kb_open_clean) inv("kb_open_clean turned on from text");
@@ -522,7 +530,7 @@ int main(int argc, char **argv) {
     printf("1.8: sdClose=%lu sdSkip=%lu sleepBack=%lu sleepFrames=%lu force=%lu arm=%lu/%lu/%lu/%lu drop=%lu/%lu/%lu\n",
            n_sd_close, n_sd_skip, n_sleep_back, n_sleep_frame, n_force, n_arm[AK_PAGE], n_arm[AK_GESTURE], n_arm[AK_KB],
            n_arm[AK_QML], n_auto_stock, n_auto_ink, n_auto_covered);
-    printf("1.8.22: turnFull=%lu took=%lu\n", n_turn_full, n_turn_full_took);
+    printf("1.8.22: turnFull=%lu took=%lu (1.8.33: of them without colour %lu)\n", n_turn_full, n_turn_full_took, n_turn_mono);
     printf("1.8.26: secondPass=%lu\n", n_second_pass);
     printf("1.8.29: hide=%lu absorb=%lu reveal=%lu stock=%lu early=%lu bad=%lu no=%lu off=%d\n", n_wh_hide, n_wh_absorb,
            n_wh_reveal, n_wh_stock, n_wh_early, n_wh_bad, n_wh_no, wh_off);

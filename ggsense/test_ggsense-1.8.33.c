@@ -1,7 +1,7 @@
 // Host-side test harness for ggsense.c (macOS / Linux). Includes the sensor directly and drives it
 // with a synthetic RGB32 frame and log lines in the exact format xochitl 3.29.1 prints.
 #define RUNDIR TESTRUN
-#include "ggsense-1.8.32.c"
+#include "ggsense-1.8.33.c"
 
 static uint8_t *frame;
 static int fails;
@@ -2245,7 +2245,7 @@ static void test_white_turn(void) {
     {
         ggq("qml", "GGQ 7 status");
         char *st = slurp(TESTRUN "/status.json");
-        CHECK(st && strstr(st, "\"wh\":[0,0,0,") && strstr(st, "\"v\":\"ggsense 1.8.32\"}"), "the status file carries the counters");
+        CHECK(st && strstr(st, "\"wh\":[0,0,0,") && strstr(st, "\"v\":\"" GG_VERSION "\"}"), "the status file carries the counters");
     }
 
     printf("     leafing: a turn while the page is owed is not promoted, its frame joins the page behind the white\n");
@@ -2689,6 +2689,165 @@ static void test_v1832(void) {
     host_rc = rc0;
 }
 
+// 1.8.33 tf_mono: a page without a colour sample but with black-and-white content turns as a page with colour does
+static void test_v1833(void) {
+    printf("V34 1.8.33 tf_mono: a black-and-white text page gets the colour page's full STD turn\n");
+    Config sv = cfg;
+    int sv_xo = xo_state;
+    const char *sv_rc = host_rc;
+    int sv_sw = host_sw;
+    long sv_ink = host_ink, sv_ipx = host_ink_px;
+    cfg.defer = 1; cfg.tr_quiet = 0.5; cfg.tr_full = 0.0; cfg.gesture_clean = 1;
+    cfg.page_gap = 1; cfg.page_px = 80000; cfg.page_every = 6; cfg.page_flip = 2.0; cfg.page_settle = 1.5;
+    cfg.turn_px = 6000; cfg.page_quiet = 0.2; cfg.auto_quiet = 0.4; cfg.stock_gap = 3.0;
+    cfg.cd_gain = 1.0; cfg.cd_gpos = 0.7; cfg.cd_minv = 0.7; cfg.cd_area = 1000000;
+    cfg.page_clean = 1; cfg.codrive = 1; cfg.turn_full = 1; cfg.tf_chroma = 0; // the boot extras: x01 tf_chroma 0
+    xo_state = 0; host_rc = "ok"; host_sw = 1;
+    sd(" - reset");
+    sd("visibleChanged: true");
+    sd("penCloseChanged: false");
+    sd_gesture = 0; sd_mono = 0;
+    host_cd_verdict = 1;
+    host_colour = 0;      // black text on white: not one colour sample
+    host_ink = 9000;      // about 4.6 % of the pixels read are not white (a page of text)
+    host_ink_px = 196040;
+    fill(0, 0, SW, SH, 255);
+    text(112, 0, 1508, 2088);
+    tf_settle();
+
+    printf("     tf_mono 0 (the default): such a page is turned as in 1.8.32 (not promoted, handed to the helper)\n");
+    CHECK(sv.tf_mono == 0 && sv.tf_mono_min == 30, "defaults: tf_mono 0, tf_mono_min 30 (%d %d)", sv.tf_mono, sv.tf_mono_min);
+    cfg.tf_mono = 0;
+    unsigned long f0 = n_force, r0 = host_cd_n, t0 = n_turn_full, m0 = n_turn_mono;
+    page_turn(1);
+    flush();
+    CHECK(n_force == f0 && !promote_live && n_turn_full == t0 && n_turn_mono == m0, "tf_mono 0: no byte set");
+    CHECK(host_cd_n == r0 + 1 && host_cd_turn == 1, "tf_mono 0: the turn is handed to the helper as before");
+
+    printf("     tf_mono 1: one full STD, no co-drive, no clean after it, as for a page with colour\n");
+    ggq("qml", "GGQ 65 set tf_mono 1");
+    CHECK(cfg.tf_mono == 1, "set tf_mono 1 (%d)", cfg.tf_mono);
+    tf_settle();
+    f0 = n_force; r0 = host_cd_n; t0 = n_turn_full; m0 = n_turn_mono;
+    unsigned long k0 = n_turn_full_took, c0 = cleans(), w0 = host_wts_kick;
+    long id0 = cd_turn_id;
+    sd("finalizeNewPage:");
+    CHECK(n_force == f0 + 1 && promote_live && turn_full_np == sd_newpage_n && n_turn_full == t0 + 1 && n_turn_mono == m0 + 1,
+          "the byte is set at finalizeNewPage");
+    elapse(0.1);
+    tf_full_turn(0);
+    CHECK(!promote_live && !turn_full_np && n_turn_full_took == k0 + 1, "the frame took the byte");
+    CHECK(host_cd_n == r0 && cd_turn_id == id0, "nothing handed to the helper, no id (%lu)", host_cd_n - r0);
+    CHECK(host_wts_kick == w0 + 1, "its STD table is checked for the white tail, as a colour turn's (%lu)", host_wts_kick - w0);
+    flush();
+    ggq("qml", "GGQ 0 settle");
+    elapse(0.6);
+    ggq("qml", "GGQ 0 settle");
+    elapse(3.0);
+    ggq("qml", "GGQ 0 settle");
+    CHECK(cleans() == c0 && !auto_req && n_force == f0 + 1, "one flash in all: no clean after it (%lu)", cleans() - c0);
+
+    printf("     the colour page's rules hold: pen near, keyboard up, a view change waiting, the open\n");
+    tf_settle();
+    f0 = n_force;
+    sd("penCloseChanged: true"); sd("finalizeNewPage:"); sd("penCloseChanged: false");
+    CHECK(n_force == f0 && !promote_live, "pen near: not promoted");
+    kb_on = 1; sd("finalizeNewPage:"); kb_on = 0;
+    CHECK(n_force == f0 && !promote_live, "keyboard up: not promoted");
+    tr_active = 1; sd("finalizeNewPage:"); tr_active = 0;
+    CHECK(n_force == f0 && !promote_live, "a view change waits: not promoted");
+    sd("visibleChanged: false");
+    sd("visibleChanged: true");
+    elapse(0.03);
+    sd("finalizeNewPage:");
+    CHECK(n_force == f0 && !promote_live, "the open's finalizeNewPage: not promoted");
+    full(); // the open's in-place STD
+    flush();
+    elapse(2.0);
+    auto_req = 0; tr_active = 0;
+
+    printf("     a blank page, too little content, an unreadable state buffer: as in 1.8.32\n");
+    static const struct { long ink; int min; int promoted; const char *what; } M[] = {
+        {0, 30, 0, "nothing on the page"},
+        {587, 30, 0, "29.9 / 10000: below tf_mono_min"},
+        {589, 30, 1, "30.0 / 10000: at tf_mono_min"},
+        {1, 0, 1, "tf_mono_min 0: one pixel will do"},
+        {0, 0, 0, "tf_mono_min 0: a blank page still not"},
+        {-1, 30, 0, "unreadable"},
+    };
+    for (size_t i = 0; i < sizeof M / sizeof M[0]; i++) {
+        host_ink = M[i].ink; cfg.tf_mono_min = M[i].min;
+        tf_settle();
+        f0 = n_force; r0 = host_cd_n;
+        sd("finalizeNewPage:");
+        int p = promote_live;
+        elapse(0.1);
+        if (p) tf_full_turn(i & 1); else tf_turn_frame(i & 1);
+        flush();
+        CHECK(p == M[i].promoted && n_force == f0 + (unsigned long)M[i].promoted && host_cd_n == r0 + (unsigned long)!M[i].promoted,
+              "%s: %s", M[i].what, M[i].promoted ? "promoted" : "not promoted, handed to the helper");
+        elapse(5.0);
+        ggq("qml", "GGQ 0 settle");
+        auto_req = 0;
+    }
+    host_ink = 9000; cfg.tf_mono_min = 30;
+
+    printf("     a page with colour goes the 1.8.32 way, whatever tf_mono says\n");
+    for (int k = 0; k < 2; k++) {
+        cfg.tf_mono = k;
+        host_colour = 300; cfg.tf_chroma = 25; host_chroma = 6; host_px = 218700; // a scanned page: balanced greys
+        tf_settle();
+        f0 = n_force; m0 = n_turn_mono;
+        sd("finalizeNewPage:");
+        CHECK(n_force == f0 && !promote_live && n_turn_mono == m0, "tf_mono %d, a scanned page with tf_chroma 25: not promoted", k);
+        elapse(0.1);
+        tf_turn_frame(0);
+        flush();
+        host_chroma = 100; host_px = 0; // real colour
+        tf_settle();
+        f0 = n_force;
+        sd("finalizeNewPage:");
+        CHECK(n_force == f0 + 1 && promote_live && n_turn_mono == m0, "tf_mono %d, a colour page: promoted as a colour page", k);
+        elapse(0.1);
+        tf_full_turn(1);
+        flush();
+        host_colour = -1; // unreadable
+        tf_settle();
+        f0 = n_force;
+        sd("finalizeNewPage:");
+        CHECK(n_force == f0 && !promote_live, "tf_mono %d, an unreadable state buffer: not promoted", k);
+        elapse(0.1);
+        tf_turn_frame(0);
+        flush();
+        elapse(5.0);
+        ggq("qml", "GGQ 0 settle");
+        auto_req = 0;
+    }
+    host_colour = 0; cfg.tf_chroma = 0; host_chroma = 100; host_px = 0;
+
+    printf("     the keys are clamped, the status shows them\n");
+    ggq("qml", "GGQ 9 set tf_mono 7");
+    ggq("qml", "GGQ 9 set tf_mono_min 99999");
+    CHECK(cfg.tf_mono == 1 && cfg.tf_mono_min == 10000, "clamped above (%d %d)", cfg.tf_mono, cfg.tf_mono_min);
+    ggq("qml", "GGQ 9 set tf_mono -2");
+    ggq("qml", "GGQ 9 set tf_mono_min -5");
+    CHECK(cfg.tf_mono == 0 && cfg.tf_mono_min == 0, "clamped below (%d %d)", cfg.tf_mono, cfg.tf_mono_min);
+    cfg.tf_mono = 1; cfg.tf_mono_min = 30;
+    pthread_mutex_lock(&mu);
+    write_status("v33", "");
+    pthread_mutex_unlock(&mu);
+    char *js = slurp(TESTRUN "/status.json");
+    char want[48];
+    snprintf(want, sizeof want, "\"tfMono\":[1,30,%lu]", n_turn_mono);
+    CHECK(js && strstr(js, want) && strstr(js, "\"v\":\"" GG_VERSION "\""), "status: %.24s",
+          js && strstr(js, "\"tfMono\"") ? strstr(js, "\"tfMono\"") : "(no tfMono)");
+
+    host_colour = 0; host_cd_verdict = 0; host_ink = sv_ink; host_ink_px = sv_ipx;
+    auto_req = 0; tr_active = 0; promote_live = 0; kb_on = 0; turn_full_np = 0;
+    sd("visibleChanged: false");
+    cfg = sv; xo_state = sv_xo; host_rc = sv_rc; host_sw = sv_sw;
+}
+
 int main(void) {
     int dflt_cd_std = cfg.cd_std, dflt_turn_full = cfg.turn_full; // 1.8.22 / 1.8.23: the compiled defaults, checked below
     cfg.turn_full = 0; // 1.8.26: 2 by default; the tests before T48 are those of the flash-free turn, T48 / T49 set their own
@@ -2707,6 +2866,8 @@ int main(void) {
           "1.8.30 defaults: cd_std 1 (no clean per flash-free turn), turn_full 1, cds_wt 7, wt_static 1 (%d %d %d %d)", dflt_cd_std, dflt_turn_full, cfg.cds_wt, cfg.wt_static);
     CHECK(cfg.tf_chroma == 25 && cfg.tf_chroma_min == 30 && cfg.tf_idle == 1,
           "1.8.26 defaults: tf_chroma 25, tf_chroma_min 30, tf_idle 1 (%d %d %d)", cfg.tf_chroma, cfg.tf_chroma_min, cfg.tf_idle);
+    CHECK(cfg.tf_mono == 0 && cfg.tf_mono_min == 30, "1.8.33 defaults: tf_mono 0 (as 1.8.32), tf_mono_min 30 (%d %d)", cfg.tf_mono,
+          cfg.tf_mono_min);
     cfg.tr_full = 0.35;
 
     printf("T1 first update primes the model\n");
@@ -5453,6 +5614,7 @@ int main(void) {
     test_white_turn();
     test_v1831();
     test_v1832();
+    test_v1833();
     cfg.debug = 0;
     cfg.tr_pad = 16;
     cfg.cell_min = 6;

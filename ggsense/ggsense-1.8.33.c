@@ -366,6 +366,23 @@
 // page with enough coloured ink is a colour page, and a colour scan of yellowed paper may be one. Measured at 26 C
 // only: nothing here was tried at 28 C or more.
 //
+// 1.8.33, plain black-and-white pages (2026-11-26). The user, about the text PDFs a home server puts on the tablet
+// (summaries, articles: black text on white, no colour at all): "when I close the content, traces stay behind; on
+// colour pages they do not. Do for black-and-white pages what we do for colour pages." At the close itself nothing
+// differs (journals of 26 Nov: " - clearing on next update" with defer 0, xochitl's own content-changing STD, for
+// both kinds). The paths part at the page turn: a page without a single colour sample (cd_state_colour 0) was never
+// promoted, also with tf_chroma 0, which the boot extra x01 sends for "every page with content" (a scanned page's
+// balanced greys are colour samples; black text on white is not). On 26 Nov 0 of the 6 turns of such pages were
+// promoted; they went out as co-driven STD / GLR turns, 2 of them with the page clean after them, and such a
+// document could come to its close with the traces of the pages before. A colour document's every turn is one full
+// STD with the white tail.
+//  - tf_mono (0; the boot extra x05 sends 1): a turn away from a page that holds no colour sample but holds
+//    black-and-white content gets the full STD turn exactly as a page with colour does (every rule of turn_full
+//    holds). Content: at least tf_mono_min (30) / 10000 of the pixels of every 16th row are not white (cd_state_ink:
+//    level 0..26, the toolbar's strip x < CD_L2_X0 and the page number's strip y >= TM_Y1 left out; by estimate one
+//    line of text is of that order). A blank page keeps its flash-free turn, an unreadable state buffer too. tf_mono 0,
+//    and every page with a colour sample, as in 1.8.32. Status "tfMono": [tf_mono, tf_mono_min, turns promoted so].
+//
 // 1.8.32, Settings closed too (2026-11-12). With vs_open 1 the Settings page opened clean, but closing it (defer 0:
 // xochitl's own content-changing STD at SettingsClosed) left the whole Settings page as a heavy ghost on the library
 // (user photo IMG_1804). vs_open is a bit mask now: 1 = SettingsOpened, 2 = SettingsClosed (3 = both; the boot extra
@@ -451,7 +468,7 @@
 #include <sys/uio.h>
 #endif
 
-#define GG_VERSION "ggsense 1.8.32"
+#define GG_VERSION "ggsense 1.8.33"
 #ifndef RUNDIR
 #define RUNDIR "/run/ghostguard"
 #endif
@@ -574,6 +591,9 @@ typedef struct {
     int tf_chroma;           // % of the page's colour samples that must be unbalanced primaries (0: any colour sample, as in 1.8.22)
     int tf_chroma_min;       // and that unbalanced part must be at least this many 1/10000 of the sampled pixels
     int tf_idle;             // 1 the second pass waits until the panel is idle (0: it is queued right behind the turn's frame)
+    // 1.8.33 (see the header): a page without a colour sample but with black-and-white content turns like one with colour
+    int tf_mono;             // 1 = such a page gets the full STD turn (0: never, as 1.8.32)
+    int tf_mono_min;         // its content: at least this many 1/10000 of the pixels read are not white
 } Config;
 
 static Config cfg = {
@@ -620,6 +640,7 @@ static Config cfg = {
     .cds_wt = 7, // 1.8.23
     .cds_flip = 1, // 1.8.25
     .tf_chroma = 25, .tf_chroma_min = 30, .tf_idle = 1, // 1.8.26
+    .tf_mono = 0, .tf_mono_min = 30, // 1.8.33
     .defer = 0,
     .tr_quiet = 0.2,
     .tr_full = 0.0, // 1.8.4 (see the header): a regional STD stretches the updates that run outside it
@@ -768,6 +789,7 @@ static int tr_promoted;        // a waiting view-change cycle ends in the promot
 static long turn_full_np;      // 1.8.22, under mu: the sd_newpage_n of the turn whose frame was promoted (turn_full);
                                // 0 once a frame took the byte or the byte in flight is the gesture end's
 static unsigned long n_turn_full, n_turn_full_took; // turns promoted that way / whose frame took the byte
+static unsigned long n_turn_mono;                   // 1.8.33: of n_turn_full, those of a page without colour (tf_mono)
 static unsigned long n_second_pass; // 1.8.26: second passes that went out (turn_full 2)
 static double turn_full_t;     // under mu: when that byte was set (its own age: a later finalizeNewPage moves sd_newpage_t)
 static long turn_full_done_n;  // under mu: the sd_newpage_n of the last turn whose frame went out as that full STD
@@ -1955,7 +1977,7 @@ static void write_status(const char *qid, const char *rc) {
                      "\"sw\":{\"now\":%d,\"last\":%d,\"inflight\":%lu,\"upgrade\":%lu,\"fullBusy\":%lu,\"waiting\":%.2f},\"temp\":%s,"
                      "\"page\":[%d,%d,%d,%d,%lu,%lu,%lu,%d,%d],"
                      "\"cd\":[%d,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%d,%.4f,%.4f,%lu,%lu,%lu],"
-                     "\"wh\":[%d,%d,%d,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%ld,%ld],"
+                     "\"wh\":[%d,%d,%d,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%lu,%ld,%ld],\"tfMono\":[%d,%d,%lu],"
                      "\"procAvgMs\":%.2f,\"procMaxMs\":%.2f,\"fb\":%d,\"v\":\"%s\"}",
                      qid, fb && prev_valid ? 1 : 0, rec, scope, s.ghost, s.ghost_active, s.hot, s.maxcell,
                      s.hot ? s.x0 : 0, s.hot ? s.y0 : 0, s.hot ? s.x1 - s.x0 : 0, s.hot ? s.y1 - s.y0 : 0, s.light,
@@ -1983,6 +2005,7 @@ static void write_status(const char *qid, const char *rc) {
                      n_cd[CD_COMP], n_cd[CD_COMPFAIL], n_cd[CD_ABORT], __atomic_load_n(&cd_last, __ATOMIC_RELAXED), cd_lfe, cd_lfd, n_cd[CD_PRE], n_cd[CD_EARLY], n_cd[CD_STDCD],
                      __atomic_load_n(&wh_active, __ATOMIC_RELAXED), __atomic_load_n(&wh_owed, __ATOMIC_RELAXED), wh_off,
                      n_wh_hide, n_wh_absorb, n_wh_reveal, n_wh_stock, n_wh_early, n_wh_wd, n_wh_bad, n_wh_no, wh_chk_n, wh_chk_bad,
+                     cfg.tf_mono, cfg.tf_mono_min, n_turn_mono,
                      n_updates ? proc_ms_total / n_updates : 0.0, proc_ms_max, fb ? 1 : 0, GG_VERSION);
     if (n > 0 && n < (int)sizeof buf) write_file(RUNDIR "/status.json", buf, (size_t)n);
 }
@@ -2096,6 +2119,8 @@ static void set_param(const char *k, const char *v) {
     else if (!strcmp(k, "tf_chroma")) cfg.tf_chroma = clamp_i(d, 0, 100); // 1.8.26
     else if (!strcmp(k, "tf_chroma_min")) cfg.tf_chroma_min = clamp_i(d, 0, 10000);
     else if (!strcmp(k, "tf_idle")) cfg.tf_idle = clamp_i(d, 0, 1);
+    else if (!strcmp(k, "tf_mono")) cfg.tf_mono = clamp_i(d, 0, 1); // 1.8.33
+    else if (!strcmp(k, "tf_mono_min")) cfg.tf_mono_min = clamp_i(d, 0, 10000);
     else if (!strcmp(k, "page_min")) cfg.page_min = clamp_d(d, 0.2, 1.0);
     // 1.8.5 (see the header); the settle clock ticks for 4 s after an update: a longer page_settle would never be met
     else if (!strcmp(k, "page_gap")) cfg.page_gap = clamp_i(d, 1, 50);
@@ -3629,6 +3654,27 @@ static int cd_state_chroma(long *px, long *col, long *chroma) {
     return 1;
 }
 
+// 1.8.33 (tf_mono): how much black-and-white content the page on the screen holds. Every 16th row is read whole, as
+// cd_state_chroma does; a pixel counts when its level is not a white (0..26: the blacks 0 and 2, the greys 15 and 19
+// of smoothed edges, a colour the 16 px grid of cd_state_colour missed). Left out: the document toolbar's strip
+// (x < CD_L2_X0, its icons are at level 2 from the document's opening on) and the page number's strip (y >= TM_Y1).
+// 1 = read (*px pixels looked at, *ink of them not white).
+#define TM_Y1 2088
+static int cd_state_ink(long *px, long *ink) {
+    uintptr_t st = 0;
+    uint32_t row[1632];
+    *px = *ink = 0;
+    if (!cd_rd(xo_base + XO_STATEP, &st, sizeof st) || !st) return 0;
+    long n = 0, k = 0;
+    for (int y = CH_STEP / 2; y < TM_Y1; y += CH_STEP) {
+        if (!cd_rd(st + (uintptr_t)y * sizeof row, row, sizeof row)) return 0;
+        for (int x = CD_L2_X0; x < SW; x++) k += (row[x] & 31) <= 26;
+        n += SW - CD_L2_X0;
+    }
+    *px = n; *ink = k;
+    return 1;
+}
+
 // 1.8.15: the clean with TEXT targets. The stock clean (swapBuffers_impl, flags 0x1) is {wf 2, pixel mode 0x11,
 // flags 1}: every pixel is driven in place to the STD row's levels (white 28, black 2). xochitl draws a page turn
 // as a GLR only while the page holds no level 2..26 but 15/19 (0x869f78), so the turn after every clean of a page
@@ -4329,6 +4375,14 @@ static int cd_state_chroma(long *px, long *col, long *chroma) {
     *px = host_px; *col = host_colour; *chroma = (long)host_colour * host_chroma / 100;
     return 1;
 }
+static long host_ink = -1;                  // 1.8.33: the pixels that are not white (-1: unreadable) of host_ink_px read
+static long host_ink_px = 196040;           // (the device reads 130 rows of 1508 pixels)
+static int cd_state_ink(long *px, long *ink) {
+    *px = *ink = 0;
+    if (host_ink < 0) return 0;
+    *px = host_ink_px; *ink = host_ink;
+    return 1;
+}
 static void cdf_line(int full) { (void)full; }
 static unsigned long host_wts_kick;         // 1.8.30: promoted turns that asked for the white tail's table check
 static void wts_kick(void) { host_wts_kick++; }
@@ -4876,7 +4930,27 @@ static int on_sd_line(const char *m) {
         // still on the screen): its first page is drawn and then gets xochitl's own in-place STD (as page_track)
         double ot = sd_newpage_t - sd_open_t;
         if (sd_open_t > 0 && ot < 10.0 && (ot < 1.0 || t_stock_full < sd_open_t)) return 0;
-        if (cd_state_colour((Rect){0, 0, SW, SH}) <= 0) return 0;
+        int sc = cd_state_colour((Rect){0, 0, SW, SH});
+        if (sc < 0) return 0;
+        if (sc == 0) {
+            // 1.8.33 (tf_mono; see the header): not one colour sample. A blank page keeps its flash-free turn; one with
+            // black-and-white content (a text PDF) turns as a page with colour does. tf_mono 0: as 1.8.32
+            long ipx = 0, ink = 0;
+            if (!cfg.tf_mono || !cd_state_ink(&ipx, &ink)) return 0;
+            if (ink <= 0 || ink * 10000 < (long)cfg.tf_mono_min * ipx) {
+                glog("page turn: the page holds no colour and next to no black-and-white content (%ld of %ld pixels read): no full STD",
+                     ink, ipx);
+                return 0;
+            }
+            promote_live = 1;
+            turn_full_np = sd_newpage_n;
+            turn_full_t = sd_newpage_t;
+            n_turn_full++;
+            n_turn_mono++;
+            glog("page turn: the page holds black-and-white content and no colour (%ld of %ld pixels read, tf_mono) -> the turn's frame goes out as a full STD (turn_full %d)",
+                 ink, ipx, cfg.turn_full);
+            return 5;
+        }
         long px, col, ch; // 1.8.26: real colour only (not the balanced primaries of a scanned page's greys)
         if (!tf_chroma_ok(&px, &col, &ch)) {
             glog("page turn: the page's colour is balanced or small (chroma %ld of %ld colour samples, %ld read): no full STD", ch, col, px);

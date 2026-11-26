@@ -1,6 +1,6 @@
 # Why the reMarkable Paper Pro ghosts, and how GhostGuard fixes it
 
-This document explains what causes ghosting on the reMarkable Paper Pro, what we measured, and what the fix (ggsense 1.8.32) does. It also lists what we did not verify.
+This document explains what causes ghosting on the reMarkable Paper Pro, what we measured, and what the fix (ggsense 1.8.33) does. It also lists what we did not verify.
 
 Short version: the panel's shared electrode drifts with the average voltage of each refresh. Pixels that are not driven pick up that drift, and pixels that are driven from old text to white keep a faint trace. ggsense changes how page turns are driven so that both effects get smaller.
 
@@ -91,13 +91,15 @@ ggsense is a shared library loaded into xochitl at start-up through XOVI. It doe
 
 Small additional parts are a QML clock that runs inside the UI and tells the library when the screen has settled, and a watchdog that unloads the library if xochitl crashes after install.
 
-## 7. The chosen behaviour (version 1.8.32 with the start-up extras)
+## 7. The chosen behaviour (version 1.8.33 with the start-up extras)
 
-The engine alone behaves like 1.8.30. Four small start-up extras (`tools/*.js`, sent after every start of xochitl; see the README, "Start-up extras") change some of its settings and add a button. This section says what happens with all four installed and what happens without them.
+The engine alone behaves like 1.8.30. Five small start-up extras (`tools/*.js`, sent after every start of xochitl; see the README, "Start-up extras") change some of its settings and add a button. This section says what happens with all five installed and what happens without them.
 
 ### 7.1 Black-and-white and sparse-colour pages
 
 With the `bwturn` extra (`set tf_chroma 0`) these pages turn the way colour pages do: one full refresh with the white tail (7.2), with no visible trace. A blank page still turns without a flash. The owner asked for this and kept it.
+
+`tf_chroma 0` lets any colour sample make a page a colour page, and the greys of a scanned page are colour samples (balanced mixes of the primaries). A page with no colour sample at all, black text on white as in a plain text PDF, was still taken for a blank page and turned without a flash: on 26 November none of the 6 turns of such pages in the journal got the full refresh, and 2 of them were followed by a second flash, the in-place clean the residue model asked for. The **`bwtext`** extra (`set tf_mono 1`, ggsense 1.8.33) closes that gap: a page without colour gets the colour page's turn when at least 0.3 % of its pixels are not white (`tf_mono_min`, in 1/10000; every 16th row of the panel's state buffer is read, the toolbar strip on the left and the page-number strip at the bottom are left out). By estimate one line of text is about that much. A blank page still turns without a flash, and every rule of the colour page's turn holds (not with the pen near, not with the keyboard up, not at a document's opening).
 
 Without the extra (the build's default, `tf_chroma 25`), these page turns get **no flash**. The library uses co-drive:
 
@@ -122,6 +124,7 @@ At view changes (closing a document, opening or closing Settings, the keyboard, 
 - **Without the extras (`defer 1`, set by the clock).** ggsense withdraws that flash, the new view is drawn over the old one (a visible ghost), and **one** full-screen in-place refresh follows 0.6-0.9 s later. That refresh erases the trace. The owner found "ghost first, then a hard flash" after closing a document worse than the alternative below.
 - **With the `viewchange` extra (`defer 0`).** xochitl's own full refresh stays at the moment of the change, so the first frame of the new view goes out as one full refresh. A full refresh that changes the content can keep a faint trace of the old view. For Settings it did: the library's side menu stayed visible behind the Settings page, and closing Settings left the whole Settings page as a heavy ghost on the library.
 - **With the `settingskb` extra (ggsense 1.8.31 or later).** `vs_open` is a bit mask (1 = opening Settings, 2 = closing it, 3 = both). For these view changes the deferred cycle comes back even with `defer 0`: xochitl's refresh is withdrawn, the new view is drawn by its own update, and one whole-screen in-place clean follows once nothing has changed for `vs_quiet` seconds (logged 0.41-0.52 s after the change). It is still one flash, only later and on the finished view, so it erases the trace. If Settings is closed before the opening clean ran, one clean serves both. Every other view change keeps `defer 0`.
+- **Closing a document.** With `defer 0` the engine adds nothing of its own at the close, whatever the document holds: xochitl's own full refresh goes out at the change (the journals of 26 November show the same lines for colour and for black-and-white documents). The two kinds differ only in how their pages were turned before the close. A colour document's pages were each turned with one full refresh with the white tail; the pages of a plain black-and-white document were turned without a flash until 1.8.33 (7.1), so such a document could come to its close with the traces of the pages before it. With `bwtext` both kinds reach the close the same way.
 - **Keyboard.** When the on-screen keyboard opened over a menu, the menu stayed visible inside the keyboard. With `kb_open_full 1` (also from `settingskb`), the opening gets one whole-screen in-place clean about 0.5 s later (logged 0.43-0.71 s), before the first key. It never runs while typing or with the pen near, and a key press drops it. The clean when the keyboard closes is unchanged.
 
 Only an in-place full refresh erases a trace; the flash-free ways we tried earlier left traces.
@@ -166,6 +169,7 @@ A long ink-to-white row in this table looks like this: frames 47 to 59 at -24 V,
 - **One person, one device.** The final judgement was made by one person's eye on one device. Several rounds in which the camera said "clean" did not agree with the eye.
 - **The camera is not a reliable judge here.** It could not see the faint trace reliably.
 - **Measured at about 26 C.** Nothing was tried at 28 C or above.
+- **`bwtext` was checked in the journal, not with the camera.** The turns of plain black-and-white pages now get the full refresh like colour pages (1.8.33). Whether a black-and-white document then closes as cleanly as a colour one is for the eye to judge. At 28 C and above no table has the white tail, so a document of either kind can keep a faint trace when it closes.
 
 ## 10. Rolling back
 
