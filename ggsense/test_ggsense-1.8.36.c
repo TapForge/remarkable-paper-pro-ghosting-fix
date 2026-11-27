@@ -1,7 +1,7 @@
 // Host-side test harness for ggsense.c (macOS / Linux). Includes the sensor directly and drives it
 // with a synthetic RGB32 frame and log lines in the exact format xochitl 3.29.1 prints.
 #define RUNDIR TESTRUN
-#include "ggsense-1.8.35.c"
+#include "ggsense-1.8.36.c"
 
 static uint8_t *frame;
 static int fails;

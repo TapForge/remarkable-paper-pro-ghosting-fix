@@ -6,7 +6,7 @@ faint copy of the page before it.
 
 [![Device: reMarkable Paper Pro](https://img.shields.io/badge/device-reMarkable%20Paper%20Pro-1f6feb)](#tested-on)
 [![Software: 3.29](https://img.shields.io/badge/software-3.29-d29922)](#supported-software)
-[![Engine: ggsense 1.8.35](https://img.shields.io/badge/engine-ggsense%201.8.35-8250df)](docs/HOW-IT-WORKS.md)
+[![Engine: ggsense 1.8.36](https://img.shields.io/badge/engine-ggsense%201.8.36-8250df)](docs/HOW-IT-WORKS.md)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-2ea043)](LICENSE)
 
 <p align="center">
@@ -242,7 +242,7 @@ Short version of what we measured ([docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md) 
   folder's previews stayed behind as a ghost (most visibly colourful ones). With the `foldernav` extra the new
   folder's own frame goes out as one full refresh with the white tail, the way a page turn does.
 
-The engine is ggsense 1.8.35. Six small start-up extras switch these behaviours on; see
+The engine is ggsense 1.8.36. Six small start-up extras switch these behaviours on; see
 [Start-up extras](#start-up-extras).
 
 We tried about twenty other approaches first: cleaning after every page, cleaning every N pages, flash-free
@@ -254,7 +254,7 @@ compensation for colour pages, two refreshes per turn, a white screen in between
 A start-up extra is a small JavaScript file `tools/<name>.js` that GhostGuard sends to the tablet's interface after
 every start of `xochitl`, as the last step of `deploy/boot/ggapply.sh`, after the clock and its status check, in a
 fixed order. `install.sh` installs all six by default. The start's result line names them, for example
-`ACTIVE: ggsense 1.8.35 in xochitl 1554, defer 1, triggers on; keyboard watcher on; splash cleaned; extras: bwturn on, ggrefresh on, viewchange on, settingskb on, bwtext on, foldernav on`.
+`ACTIVE: ggsense 1.8.36 in xochitl 1554, defer 1, triggers on; keyboard watcher on; splash cleaned; extras: bwturn on, ggrefresh on, viewchange on, settingskb on, bwtext on, foldernav on`.
 An extra that is not confirmed does not stop GhostGuard; the line then says `<name> not confirmed`.
 
 | Extra | What it does | Undo now (until the next restart) |
@@ -335,7 +335,7 @@ Run these on the computer, in the project folder, with the tablet connected by U
 
 ```
 install.sh, uninstall.sh, status.sh, settings.sh   the four commands for users
-prebuilt/ggsense.so     the engine for software 3.29.1, built from ggsense/ggsense-1.8.35.c (aarch64)
+prebuilt/ggsense.so     the engine for software 3.29.1, built from ggsense/ggsense-1.8.36.c (aarch64)
 prebuilt/ggsense-3.29.0.so   the same source built for software 3.29.0 (only the expected build-id differs)
 ggsense/                engine source, unit tests, fuzz test, build script
 ghostguard/             the small QML part that runs inside the tablet's interface

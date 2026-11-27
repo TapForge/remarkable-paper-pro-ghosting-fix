@@ -366,6 +366,20 @@
 // page with enough coloured ink is a colour page, and a colour scan of yellowed paper may be one. Measured at 26 C
 // only: nothing here was tried at 28 C or more.
 //
+// 1.8.36, a stale request at the white page's tick (2026-11-27). The fuzz test (seeds 4242, 7, 99 and 31337, 300,000
+// steps; on 1.8.33 too) found an auto request older than AUTO_PEN_MAX_AGE alive after a tick: deferred_clean returned
+// at wh_tick() (turn_full 3, the white intermediate of 1.8.29) before the age check that the keyboard band's tick and
+// every other tick run. That tick now takes the keyboard's path: it sets hb_t and drops a request older than
+// AUTO_PEN_MAX_AGE, then returns. Nothing else changes; with turn_full 1 or 2 (the default is 1) wh_tick() is never
+// true and the engine is 1.8.35.
+// Taken out before release, never to come back: a trial of 27 Nov (side_clean) gave the side strip alone ONE in-place
+// STD after the library's menu (0,0 414x2160) or the document's toolbar (0,0 112x2160) was drawn, on an idle panel with
+// no overlapping update. The strip came out clean and everything right of it turned deep blue, more with each clean (9
+// cleans, stock and TEXT targets): the strip's drive moves the common electrode and every pixel outside it is held at
+// 0 V (HOW-IT-WORKS 4.1/4.4; the tint at the edge of the 1.6/1.7 boxes and of the 1.8.1 keyboard band had the same
+// cause). Never send a complete refresh to less than the whole screen; rclean with a sub-rectangle is for diagnostics
+// only and must be followed by a whole-screen in-place clean (WHAT-WE-TRIED row 28).
+//
 // 1.8.35, the folder change's own frame as the one refresh (2026-11-26). With 1.8.34's clean after the change
 // (nav_clean 1) the user saw the folder come up with its ghost and, about 0.35 s later, a second full flash over it
 // (journal 18:22-18:23: the clean 322-408 ms after each change, the panel still busy): "every folder change flashes
@@ -506,7 +520,7 @@
 #include <sys/uio.h>
 #endif
 
-#define GG_VERSION "ggsense 1.8.35"
+#define GG_VERSION "ggsense 1.8.36"
 #ifndef RUNDIR
 #define RUNDIR "/run/ghostguard"
 #endif

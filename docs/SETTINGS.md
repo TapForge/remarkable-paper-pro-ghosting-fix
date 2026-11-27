@@ -10,7 +10,7 @@ bash settings.sh KEY VALUE
 
 A setting works at once and lasts **until the tablet or its interface restarts**; after that the built-in
 defaults are back. There is no settings file that survives a restart in this release. To make another behaviour
-permanent, change the default in `ggsense/ggsense-1.8.35.c` and rebuild ([BUILDING.md](BUILDING.md)).
+permanent, change the default in `ggsense/ggsense-1.8.36.c` and rebuild ([BUILDING.md](BUILDING.md)).
 
 Some settings are sent by the start-up extras (README, "Start-up extras") at every start of the interface. A key an
 extra sends therefore comes back at the next start. To change it for good, install again with another set, for
@@ -143,7 +143,7 @@ GG_EXTRAS="bwturn ggrefresh viewchange settingskb bwtext" bash install.sh
 ## Other keys
 
 The engine has many more keys (thresholds, timings, the shape of the compensating drive). They are documented in
-the long comment at the top of `ggsense/ggsense-1.8.35.c`. We swept 48 combinations of the shape keys and none
+the long comment at the top of `ggsense/ggsense-1.8.36.c`. We swept 48 combinations of the shape keys and none
 beat the defaults ([WHAT-WE-TRIED.md](WHAT-WE-TRIED.md), section 2.5), so they are best left alone.
 
 ## Switching GhostGuard off for a while

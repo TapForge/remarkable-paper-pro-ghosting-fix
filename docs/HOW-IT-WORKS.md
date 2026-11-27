@@ -1,6 +1,6 @@
 # Why the reMarkable Paper Pro ghosts, and how GhostGuard fixes it
 
-This document explains what causes ghosting on the reMarkable Paper Pro, what we measured, and what the fix (ggsense 1.8.35) does. It also lists what we did not verify.
+This document explains what causes ghosting on the reMarkable Paper Pro, what we measured, and what the fix (ggsense 1.8.36) does. It also lists what we did not verify.
 
 Short version: the panel's shared electrode drifts with the average voltage of each refresh. Pixels that are not driven pick up that drift, and pixels that are driven from old text to white keep a faint trace. ggsense changes how page turns are driven so that both effects get smaller.
 
@@ -69,6 +69,8 @@ Black to white is also special: the waveforms for 0 to 30 and 30 to 0 are the sa
 
 We first designed the flip fix as a permanent change: the 28/30 flip rows of the table written to 0 V and left there. This was refuted by measurement before it was installed. With the flip rows at 0 V, a full refresh next to pixels that take plus or minus 24 V left pale areas deep blue. The camera measure was 67.9 against 1.6 with the stock rows. So the flip rows may be at 0 V only during flash-free turns. They must be back at their stock values before any full refresh.
 
+The same holds for a clean of part of the screen, and that is why GhostGuard never cleans less than the whole screen. On 27 November a trial build cleaned only the side strip, in place, after the library's menu (0,0 414x2160) or the document's toolbar (0,0 112x2160) was drawn. Each clean ran on an idle panel, with no other update overlapping it. The strip came out clean, but after a few cleans everything to the right of it was deep blue, with the library faint under it. The strip's drive moves the common electrode (4.1). Every pixel outside the strip belongs to no update, is held at 0 V and takes that swing, and the push adds up with each clean. A clean of the whole screen holds no pixel, so it cannot do this. Earlier box and band cleans (1.6, 1.7 and the 1.8.1 keyboard band) had shown tint at their edges, but at the time it was put down to timing. The trial was taken out before release ([WHAT-WE-TRIED.md](WHAT-WE-TRIED.md), row 28).
+
 ## 5. How these things were measured
 
 Only what the project records support:
@@ -91,7 +93,7 @@ ggsense is a shared library loaded into xochitl at start-up through XOVI. It doe
 
 Small additional parts are a QML clock that runs inside the UI and tells the library when the screen has settled, and a watchdog that unloads the library if xochitl crashes after install.
 
-## 7. The chosen behaviour (version 1.8.35 with the start-up extras)
+## 7. The chosen behaviour (version 1.8.36 with the start-up extras)
 
 The engine alone behaves like 1.8.30. Six small start-up extras (`tools/*.js`, sent after every start of xochitl; see the README, "Start-up extras") change some of its settings, add a button and listen to the library's folder changes. This section says what happens with all six installed and what happens without them.
 
